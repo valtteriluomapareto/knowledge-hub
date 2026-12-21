@@ -1,3 +1,4 @@
+@testable import KnowledgeHubCore
 import Foundation
 import Testing
 @testable import KnowledgeHub
@@ -6,10 +7,24 @@ import Testing
 struct CaptureInputTests {
   @Test func urlTakesPriorityOverTitle() async throws {
     let source = try #require(URL(string: "https://example.org/bike"))
-    let input = await ShareInput.load(
+    let input = try await ShareInput.capture(
       [NSItemProvider(object: "Title" as NSString), NSItemProvider(object: source as NSURL)])
-    #expect(input?.sourceURL == source)
-    #expect(input?.text == source.absoluteString)
+    #expect(input.sourceURL == source)
+    #expect(input.text == source.absoluteString)
+  }
+
+  @Test func webLinkTakesPriorityOverPreviewImage() async throws {
+    let source = try #require(URL(string: "https://example.org/article"))
+    let link = NSItemProvider(object: source as NSURL)
+    let preview = NSItemProvider(item: Data() as NSData, typeIdentifier: "public.png")
+    let separate = try await ShareInput.capture([link, preview])
+    #expect(separate.sourceURL == source)
+    link.registerItem(forTypeIdentifier: "public.png") { done, _, _ in
+      done?(nil, CocoaError(.fileReadCorruptFile))
+    }
+    let combined = try await ShareInput.capture([link])
+    #expect(combined.sourceURL == source)
+    #expect(combined.attachment == nil)
   }
 
   @Test func plainTextFallback() async {
@@ -17,19 +32,111 @@ struct CaptureInputTests {
     bad.registerItem(forTypeIdentifier: "public.url") { callback, _, _ in
       callback?(nil, CocoaError(.fileReadCorruptFile))
     }
-    let input = await ShareInput.load([bad, NSItemProvider(object: "Text" as NSString)])
+    let input = try? await ShareInput.capture([bad, NSItemProvider(object: "Text" as NSString)])
     #expect(input?.text == "Text")
     #expect(input?.sourceURL == nil)
-    #expect(await ShareInput.load([]) == nil)
+    #expect((try? await ShareInput.capture([])) == nil)
     #expect(
-      await ShareInput.load([NSItemProvider(object: URL(fileURLWithPath: "/tmp/file") as NSURL)])
+      (try? await ShareInput.capture([
+        NSItemProvider(object: URL(fileURLWithPath: "/tmp/file") as NSURL)
+      ]))
         == nil)
   }
 }
 
 extension CaptureInputTests {
   @Test func validTextCanStartWithFileLabel() async {
-    let input = await ShareInput.load([], fallback: "File: quarterly report")
+    let input = try? await ShareInput.capture([], fallback: "File: quarterly report")
     #expect(input?.text == "File: quarterly report")
+  }
+}
+
+extension CaptureInputTests {
+  @Test func multipleFilesOrUnsupportedImagesDoNotBecomeText() async {
+    let image = NSItemProvider(item: Data("other".utf8) as NSData, typeIdentifier: "public.png")
+    await #expect(throws: CaptureFailure.multipleAttachments) {
+      try await ShareInput.capture([image, image], fallback: "title")
+    }
+    let unsupported = NSItemProvider(item: Data() as NSData, typeIdentifier: "com.compuserve.gif")
+    await #expect(throws: CaptureFailure.invalidAttachment) {
+      try await ShareInput.capture([unsupported], fallback: "title")
+    }
+  }
+
+  @Test func fileRepresentationSurvivesProviderAndCanSaveWithoutBody() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let queue = CaptureQueue(directory: folder)
+    let url = folder.appending(path: "image.png")
+    let bytes = try #require(
+      Data(
+        base64Encoded:
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+      ))
+    try bytes.write(to: url)
+    let input = NSItemProvider()
+    input.registerFileRepresentation(
+      forTypeIdentifier: "public.png", fileOptions: [], visibility: .all
+    ) { done in
+      done(url, false, nil)
+      return nil
+    }
+    let draft = try await ShareInput.capture([input], queue: queue)
+    try? FileManager.default.removeItem(at: url)
+    #expect(draft.text.isEmpty)
+    #expect(draft.attachment?.info.kind == .png)
+    let store = AccountKeychain(service: "test-\(UUID())")
+    let repo = Repository(id: 1, fullName: "example/notes", branch: "main")
+    try await store.store(GitHubAccount(repository: repo, token: "fixture"))
+    let service = InboxService(
+      keychain: store, client: GitHubClient { _ in throw CaptureFailure.offline }, queue: queue)
+    let editor = CaptureEditor(draft: draft, service: service)
+    await editor.refresh()
+    #expect(editor.canSave)
+    await editor.save()
+    #expect(editor.session.state == .finished(.queued))
+    let entry = try #require(try queue.entries().first)
+    #expect(try Data(contentsOf: queue.payload(entry.id)) == bytes)
+    try await store.remove()
+  }
+}
+
+extension CaptureInputTests {
+  @Test func binaryFilesCannotFallBackToTitle() async {
+    let binary = NSItemProvider(item: Data() as NSData, typeIdentifier: "public.data")
+    await #expect(throws: CaptureFailure.invalidAttachment) {
+      try await ShareInput.capture([binary], fallback: "title")
+    }
+  }
+
+  @Test func largeFileWaitsForMainAppEvenAfterRetry() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let queue = CaptureQueue(directory: folder)
+    let url = folder.appending(path: "image.png")
+    let pixel = try #require(
+      Data(
+        base64Encoded:
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+      ))
+    let bytes = pixel + Data(count: 1_000_001 - pixel.count)
+    try bytes.write(to: url)
+    let repo = Repository(id: 1, fullName: "example/notes", branch: "main")
+    let draft = Capture(attachment: try queue.stage(url, as: .png))
+    let note = try InboxNote(capture: draft, repository: repo)
+    let service = InboxService(
+      keychain: AccountKeychain(service: "test-\(UUID())"),
+      client: GitHubClient { _ in
+        Issue.record("Unexpected extension upload")
+        throw CaptureFailure.offline
+      }, queue: queue, fromExtension: true)
+    #expect(await service.submit(note, recheck: false) == .queued)
+    #expect(await service.submit(note, recheck: true) == .queued)
+    let entries = try await service.entries()
+    #expect(entries.map(\.id) == [note.id])
+    #expect(entries.first?.state == .queued)
+    #expect(try Data(contentsOf: queue.payload(note.id)) == bytes)
   }
 }

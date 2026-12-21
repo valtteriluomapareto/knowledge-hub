@@ -13,6 +13,7 @@ struct CaptureView: View {
   @FocusState private var editing: Field?
 
   private var sharing: Bool { close != nil }
+  private var queueOnly: Bool { sharing && editor.draft.attachment?.info.requiresApp == true }
   private var saving: Bool { editor.session.state == .saving }
 
   var body: some View {
@@ -48,7 +49,7 @@ struct CaptureView: View {
           "The save may still finish. If the note was queued, it will resume when you open Knowledge Hub."
         )
       } else if editor.session.note == nil {
-        Text("Your changes will be lost. Copy the note before closing to keep it.")
+        Text("Your unsaved changes will be lost.")
       } else {
         Text(
           "This capture stays on the device. A pending save may already be in GitHub."
@@ -76,12 +77,19 @@ struct CaptureView: View {
   }
 
   @ViewBuilder private var compose: some View {
-    Text(sharing ? (editor.draft.sourceURL == nil ? "Save text" : "Save link") : "New capture")
-      .font(sharing ? .title.bold() : .largeTitle.bold())
-      .accessibilityAddTraits(.isHeader)
-      .padding(.top, sharing ? 14 : 24)
+    Text(
+      sharing
+        ? (editor.draft.attachment != nil
+          ? "Save attachment" : editor.draft.sourceURL == nil ? "Save text" : "Save link")
+        : "New capture"
+    )
+    .font(sharing ? .title.bold() : .largeTitle.bold())
+    .accessibilityAddTraits(.isHeader)
+    .padding(.top, sharing ? 14 : 24)
     VStack(alignment: .leading, spacing: 0) {
-      if let source = editor.draft.sourceURL {
+      if let file = editor.draft.attachment {
+        AttachmentLabel(info: file.info)
+      } else if let source = editor.draft.sourceURL {
         sourceField(source)
       } else {
         Text("Link or text").font(.subheadline.weight(.semibold)).foregroundStyle(Hub.muted)
@@ -128,7 +136,8 @@ struct CaptureView: View {
           RepositoryLabel(repository: repo).frame(minHeight: 56)
         }
         MainAction(
-          title: saving ? "Saving…" : "Save to GitHub", icon: "square.and.arrow.down",
+          title: saving ? "Saving…" : queueOnly ? "Queue on iPhone" : "Save to GitHub",
+          icon: "square.and.arrow.down",
           busy: saving
         ) {
           editing = nil
@@ -144,7 +153,9 @@ struct CaptureView: View {
           Image(systemName: "lock")
           Text(
             sharing
-              ? "Open Knowledge Hub to connect a private repository. You can still copy this note."
+              ? (editor.draft.attachment == nil
+                ? "Open Knowledge Hub to connect a private repository. You can still copy this note."
+                : "Open Knowledge Hub to connect a private repository before sharing files.")
               : "Connect a private repository to save notes. You can also copy Markdown."
           )
           .font(.subheadline).foregroundStyle(Hub.muted)
@@ -176,14 +187,16 @@ struct CaptureView: View {
     }.padding(16).background(Hub.panel, in: RoundedRectangle(cornerRadius: 18))
   }
 
-  private var copyButton: some View {
-    Button {
-      UIPasteboard.general.string = editor.draft.markdown
-      copied = true
-    } label: {
-      Label(copied ? "Copied" : "Copy Markdown", systemImage: copied ? "checkmark" : "doc.on.doc")
-        .font(.callout.weight(.medium)).frame(maxWidth: .infinity, minHeight: 48)
-    }.disabled(editor.draft.markdown.isEmpty)
+  @ViewBuilder private var copyButton: some View {
+    if editor.draft.attachment == nil {
+      Button {
+        UIPasteboard.general.string = editor.draft.markdown
+        copied = true
+      } label: {
+        Label(copied ? "Copied" : "Copy Markdown", systemImage: copied ? "checkmark" : "doc.on.doc")
+          .font(.callout.weight(.medium)).frame(maxWidth: .infinity, minHeight: 48)
+      }.disabled(editor.draft.markdown.isEmpty)
+    }
   }
 
   private var queued: some View {
@@ -198,7 +211,12 @@ struct CaptureView: View {
       if let repo = editor.destination { RepositoryLabel(repository: repo) }
       Spacer(minLength: 16)
       MainAction(title: sharing ? "Done" : "New capture", action: finish)
-      Button("Try again") { operation = Task { await editor.session.retry() } }.frame(minHeight: 44)
+      if queueOnly {
+        Text("Open the app to upload this large file.").font(.subheadline)
+      } else {
+        Button("Try again") { operation = Task { await editor.session.retry() } }.frame(
+          minHeight: 44)
+      }
       copyButton
     }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
   }
@@ -244,6 +262,7 @@ struct CaptureView: View {
       }
     }.foregroundStyle(Hub.muted).padding(.top, 16)
     VStack(alignment: .leading, spacing: 10) {
+      if let file = editor.draft.attachment { AttachmentLabel(info: file.info) }
       if let url = editor.draft.sourceURL {
         Label {
           Text(verbatim: url.host() ?? "Link")
@@ -268,6 +287,10 @@ struct CaptureView: View {
     if let repo = editor.destination {
       Text(verbatim: "\(repo.displayName) · \(repo.branch)").font(.subheadline.bold())
     }
+    if let note = editor.session.note, let attachment = note.attachment?.info {
+      Text(verbatim: "inbox/assets/\(note.id.uuidString.lowercased()).\(attachment.kind.rawValue)")
+        .font(.footnote.monospaced()).textSelection(.enabled)
+    }
     if (uncertain || conflict), let note = editor.session.note {
       Text(verbatim: note.path).font(.footnote.monospaced()).textSelection(.enabled).padding(
         .top, 5)
@@ -291,5 +314,30 @@ struct CaptureView: View {
       }
     }
     copyButton.padding(.top, 9)
+  }
+}
+
+struct AttachmentLabel: View {
+  let info: AttachmentInfo
+
+  var body: some View {
+    HStack(spacing: 12) {
+      Image(systemName: info.kind == .pdf ? "doc.richtext" : "photo")
+        .font(.title2).foregroundStyle(Hub.orange)
+      VStack(alignment: .leading, spacing: 6) {
+        Text(
+          verbatim: info.label + " · "
+            + ByteCountFormatter.string(fromByteCount: Int64(info.size), countStyle: .file)
+        )
+        .font(.headline)
+        Text(
+          info.requiresApp
+            ? "Open Knowledge Hub after queueing to upload the file."
+            : "The note will link to the original file."
+        )
+        .font(.subheadline).foregroundStyle(Hub.muted)
+      }
+    }.frame(maxWidth: .infinity, alignment: .leading).padding(16)
+      .background(Hub.panel, in: RoundedRectangle(cornerRadius: 18))
   }
 }

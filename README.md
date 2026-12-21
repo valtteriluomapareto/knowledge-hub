@@ -1,8 +1,8 @@
 # Knowledge Hub
 
-Capture a web link or selected text from the iPhone share sheet, add a comment,
+Capture a web link, selected text, image or PDF from the iPhone share sheet, add a comment,
 and save it as a Markdown file in a private GitHub repository. You can also start
-a capture in the app. **Copy Markdown** works without a GitHub connection.
+a text capture in the app. **Copy Markdown** works offline for text and links.
 
 <img src="docs/images/new-capture.png" width="270" alt="Knowledge Hub editor with a sample note, comment and private repository destination">
 
@@ -20,12 +20,30 @@ a capture in the app. **Copy Markdown** works without a GitHub connection.
    `inbox/` on the default branch. The file retains the original shared URL even
    if you edit the body. Copy Markdown copies the visible body and comment only.
 
+## Photos and documents
+
+Share one JPEG, PNG, HEIC or PDF from Photos or Files. The maximum size is
+10,000,000 bytes. Add a comment if you like. Knowledge Hub keeps the bytes
+supplied by the sharing app, including embedded metadata such as location.
+For files over 1,000,000 bytes, tap **Queue on iPhone** and open Knowledge Hub
+to finish uploading. This keeps large uploads out of the share extension.
+
+The file goes to `inbox/assets/<id>.<extension>`. Knowledge Hub reads it back
+and checks its contents before creating `inbox/<id>.md` with a relative link.
+History shows both paths while the save is pending. A retry rechecks the file
+and can restore it from the local copy. If the contents differ, the upload stops.
+The two writes are separate commits, so a failed note can leave a file in GitHub.
+Knowledge Hub never deletes that file.
+
+<img src="docs/images/share-attachment.png" width="270" alt="Share editor with an example 2.4 MB PNG, comment and Queue on iPhone button">
+
 ## Offline saves
 
 Tap **Save to GitHub** before closing. Unsaved edits are temporary. **Queued** means
 the exact note and original private destination are stored on this device. **Saved**
 means GitHub confirmed the write or the file matched byte for byte. If local storage
-fails, keep the editor open and use **Copy Markdown** or try again.
+fails, keep the editor open and try again. For text and links you can also use
+**Copy Markdown**.
 
 Reopen Knowledge Hub while online and unlocked to resume. The app retries transient
 failures while active. Reconnecting alone doesn’t wake a closed app. After an
@@ -37,8 +55,8 @@ keeps pending work. A request already in flight may still reach GitHub.
 
 The app and extension share protected, backup-excluded App Group storage. Tokens
 stay in the device-only Keychain. Confirmed notes leave a local receipt containing
-the ID, time and destination without the note body. Deleting the app can remove
-pending captures.
+the ID, time and destination. The app removes the local body and file
+after confirmation. Deleting the app can remove pending captures.
 
 Settings lets you change the repository, replace the token, or disconnect locally.
 See [GitHub capture integration](CONTRIBUTING.md#github-capture-integration) for

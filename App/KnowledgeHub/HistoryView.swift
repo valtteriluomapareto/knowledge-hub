@@ -118,6 +118,15 @@ struct HistoryRow: View {
       .font(.subheadline)
       Text(verbatim: item.path).font(.footnote.monospaced()).textSelection(.enabled)
         .foregroundStyle(Hub.muted)
+      if let path = item.attachmentPath {
+        Label(
+          item.attachmentVerified == true
+            ? "Attachment previously verified" : "Attachment pending verification",
+          systemImage: "paperclip"
+        ).font(.footnote.weight(.medium))
+        Text(verbatim: path).font(.footnote.monospaced()).textSelection(.enabled).foregroundStyle(
+          Hub.muted)
+      }
       if let reason = item.reason, item.state == .queued || item.state == .unconfirmed {
         Text(reason.message).font(.subheadline).foregroundStyle(Hub.warning)
       }

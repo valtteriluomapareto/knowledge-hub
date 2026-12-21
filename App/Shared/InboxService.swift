@@ -21,6 +21,7 @@ actor InboxService {
   }
 
   private let queue: CaptureQueue?
+  private let fromExtension: Bool
   private var uploads: [UUID: Task<SaveOutcome, Never>] = [:]
   private let keychain: AccountKeychain
   private let client: GitHubClient
@@ -30,9 +31,11 @@ actor InboxService {
 
   init(
     keychain: AccountKeychain = .shared, client: GitHubClient = GitHubClient(),
-    queue: CaptureQueue? = InboxService.sharedQueue
+    queue: CaptureQueue? = InboxService.sharedQueue,
+    fromExtension: Bool = Bundle.main.bundleURL.pathExtension == "appex"
   ) {
     self.queue = queue
+    self.fromExtension = fromExtension
     self.keychain = keychain
     self.client = client
   }
@@ -109,6 +112,8 @@ actor InboxService {
     if !recheck {
       do { try queue.enqueue(note) } catch { return .failed(.storage) }
     }
+    // Keep large Base64 and JSON buffers out of the memory-constrained share process.
+    if fromExtension, note.attachment?.info.requiresApp == true { return .queued }
     return await deliver(note.id)
   }
 
@@ -136,6 +141,7 @@ actor InboxService {
 
   /// A foreground activation may restore access. After that, honor bounded retry dates.
   func resume(onActivation: Bool) async {
+    if onActivation { try? queue?.cleanAbandonedFiles() }
     guard let items = try? entries() else { return }
     for item in items.reversed() {
       guard !Task.isCancelled else { return }

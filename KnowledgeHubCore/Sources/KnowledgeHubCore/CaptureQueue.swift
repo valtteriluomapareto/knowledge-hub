@@ -13,6 +13,10 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
   public internal(set) var reason: CaptureFailure?
   public internal(set) var nextAttempt: Date?
   var bytes: Data?
+  // Optional fields keep pre-attachment records readable.
+  public internal(set) var attachment: AttachmentInfo?
+  public internal(set) var attachmentVerified: Bool?
+  public var attachmentPath: String? { attachment.map { "inbox/" + $0.relativePath(id) } }
   var owner: UUID?
   var attempts = 0
   public internal(set) var uncertain = false
@@ -33,6 +37,8 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
     case .saved:
       state = .saved
       bytes = nil
+      attachment = nil
+      attachmentVerified = nil
       uncertain = false
       attempts = 0
     case .conflict: state = .conflicted
@@ -95,11 +101,15 @@ public struct CaptureQueue: Sendable {
   func write(_ entry: QueueEntry) throws {
     let encoder = PropertyListEncoder()
     encoder.outputFormat = .binary
+    try persist(encoder.encode(entry), at: file(entry.id))
+  }
+
+  func persist(_ data: Data, at url: URL) throws {
     var options: Data.WritingOptions = .atomic
     #if os(iOS)
       options.insert(.completeFileProtection)
     #endif
-    try encoder.encode(entry).write(to: file(entry.id), options: options)
+    try data.write(to: url, options: options)
   }
 
   public func enqueue(_ note: InboxNote) throws {
@@ -108,9 +118,24 @@ public struct CaptureQueue: Sendable {
       guard !FileManager.default.fileExists(atPath: file(note.id).path) else {
         throw CaptureFailure.storage
       }
-      try write(
-        QueueEntry(
-          id: note.id, created: note.created, repository: note.repository, bytes: note.bytes))
+      if let attachment = note.attachment {
+        let copy = try Data(contentsOf: attachment.url, options: .mappedIfSafe)
+        guard attachment.info.matches(copy) else { throw CaptureFailure.storage }
+        try persist(copy, at: payload(note.id))
+      }
+      do {
+        try write(
+          QueueEntry(
+            id: note.id, created: note.created, repository: note.repository, bytes: note.bytes,
+            attachment: note.attachment?.info,
+            attachmentVerified: note.attachment == nil ? nil : false))
+        if let attachment = note.attachment {
+          try? FileManager.default.removeItem(at: attachment.url)
+        }
+      } catch {
+        if note.attachment != nil { try? FileManager.default.removeItem(at: payload(note.id)) }
+        throw error
+      }
     }
   }
 
@@ -145,18 +170,21 @@ public struct CaptureQueue: Sendable {
       entry.owner = UUID()
       entry.attempts += 1
       entry.state = .uploading
+      if entry.attachment != nil { entry.attachmentVerified = false }
       entry.nextAttempt = now.addingTimeInterval(120)
       try write(entry)
       return entry
     }
   }
 
-  private func renew(_ claim: QueueEntry) throws {
+  private func renew(_ claim: QueueEntry, verified: Bool? = nil, uncertain: Bool = false) throws {
     try locked {
       var current = try read(claim.id)
       guard current.owner == claim.owner, !current.isDue(at: Date()) else {
         throw CancellationError()
       }
+      if let verified { current.attachmentVerified = verified }
+      if uncertain { current.uncertain = true }
       current.nextAttempt = Date().addingTimeInterval(120)
       try write(current)
     }
@@ -168,6 +196,9 @@ public struct CaptureQueue: Sendable {
       guard current.owner == claim.owner else { return false }
       current.record(outcome, now: Date())
       try write(current)
+      if current.state == .saved, claim.attachment != nil {
+        try? FileManager.default.removeItem(at: payload(claim.id))
+      }
       return true
     }
   }
@@ -205,15 +236,32 @@ public struct CaptureQueue: Sendable {
     guard let bytes = entry.bytes else { return .failed(.storage) }
     do {
       guard let account = try await credentials() else { return .failed(.unconfigured) }
-      return await client.save(
-        InboxNote(entry: entry, bytes: bytes), using: account, recheck: entry.attempts > 1
-      ) {
+      let authorize: @Sendable () async throws -> Void = {
         guard let latest = try await credentials() else { throw CaptureFailure.unconfigured }
         guard latest.repository == entry.repository else { throw CaptureFailure.destinationChanged }
         guard latest.token == account.token else { throw CaptureFailure.authentication }
         try renew(entry)
       }
+      if let info = entry.attachment, let path = entry.attachmentPath {
+        if let stop = try await client.ensureAttachment(
+          info, path: path, repository: entry.repository,
+          account: account, local: { try localFile(entry.id, matching: info) },
+          beforeWrite: authorize)
+        {
+          return stop
+        }
+        try renew(entry, verified: true)
+      }
+      return await client.save(
+        InboxNote(entry: entry, bytes: bytes), using: account,
+        recheck: entry.attempts > 1, beforeWrite: authorize)
+    } catch let write as GitHubClient.UnverifiedWrite {
+      do { try renew(entry, uncertain: true) } catch { return .unconfirmed }
+      return .failed(write.reason)
+    } catch let error as CaptureFailure { return .failed(error) } catch is CancellationError {
+      return .unconfirmed
     } catch { return .failed(.keychain) }
+
   }
 }
 
@@ -225,6 +273,9 @@ extension CaptureQueue {
         guard FileManager.default.fileExists(atPath: file(id).path),
           try read(id).state == .saved
         else { return }
+        if FileManager.default.fileExists(atPath: payload(id).path) {
+          try FileManager.default.removeItem(at: payload(id))
+        }
         try FileManager.default.removeItem(at: file(id))
       }
     }

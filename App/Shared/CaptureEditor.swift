@@ -24,7 +24,8 @@ final class CaptureEditor {
 
   var canSave: Bool {
     session.state == .ready && repository != nil
-      && !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+      && (draft.attachment != nil
+        || !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
   }
 
   func refresh() async {
