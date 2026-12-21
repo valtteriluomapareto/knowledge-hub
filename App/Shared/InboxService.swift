@@ -23,14 +23,14 @@ actor InboxService {
   nonisolated let queue: CaptureQueue?
   private let fromExtension: Bool
   private var uploads: [UUID: Task<SaveOutcome, Never>] = [:]
-  private let keychain: AccountKeychain
+  private let keychain: any AccountStore
   private let client: GitHubClient
   private var discoveryID: UUID?
   private var pendingToken: String?
   private var connecting: UUID?
 
   init(
-    keychain: AccountKeychain = .shared, client: GitHubClient = GitHubClient(),
+    keychain: any AccountStore = AccountKeychain.shared, client: GitHubClient = GitHubClient(),
     queue: CaptureQueue? = InboxService.sharedQueue,
     fromExtension: Bool = Bundle.main.bundleURL.pathExtension == "appex"
   ) {

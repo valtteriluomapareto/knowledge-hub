@@ -35,6 +35,57 @@ Reports go under `build/check.*`. The [CI workflow](.github/workflows/ci.yml) ru
 the full command for pull requests and pushes to main. It retains failure reports
 for seven days. The Release build checks packaging and skips device signing.
 
+## Debug simulator controls
+
+Use a dedicated booted iPhone simulator with no personal data. These commands
+need Xcode, Python 3.9 or newer and a Debug simulator build. Select one device
+by its full UDID from the list. Never use a shared or production device.
+
+~~~sh
+xcrun simctl list devices available
+export HUB_SIMULATOR_UDID="<simulator-udid>"
+# If the dedicated simulator is shut down, boot it first.
+xcrun simctl bootstatus "$HUB_SIMULATOR_UDID" -b
+xcodebuild -project App/KnowledgeHub.xcodeproj -scheme KnowledgeHub \
+  -configuration Debug -derivedDataPath build/DerivedData \
+  -destination "platform=iOS Simulator,id=$HUB_SIMULATOR_UDID" build
+xcrun simctl install "$HUB_SIMULATOR_UDID" \
+  build/DerivedData/Build/Products/Debug-iphonesimulator/KnowledgeHub.app
+scripts/hub.sh launch --fixture history-mixed
+scripts/hub.sh wait ready --timeout 15
+scripts/hub.sh state
+scripts/hub.sh shot --fixture history-mixed
+~~~
+
+| Fixture | Initial screen |
+| --- | --- |
+| **history-mixed** | Queued, unconfirmed and saved entries in descending time order |
+| **repository-picker** | Two private repositories, neither selected |
+| **attachment-large** | Shared editor with a generated 2.4 MB PDF and Queue on iPhone |
+| **save-unconfirmed** | Lost GitHub response, one pending note and Check and retry |
+
+Launch and shot each restart the app with a fresh run ID. They clear only the
+synthetic temporary directory. They discard interactions in the previous run.
+Each fixture uses an in-memory account, simulated requests and a private queue.
+Share mode exercises the actual editor in the app, without an extension host.
+A normal launch without control flags resumes normal storage and delivery.
+
+State prints the initial presentation snapshot. It includes a schema version,
+run ID, fixture, screen, readiness and applicable counts, outcome or selection
+flag. It does not track subsequent edits. Backgrounding or closing a fixture
+invalidates readiness. Wait polls with a bounded timeout (1–120 seconds).
+A missing target, stale or malformed snapshot, inactive window, failed launch,
+failed export or timeout returns nonzero. Check the Debug installation and
+relaunch. Unknown or repeated control flags open an isolated error screen.
+
+Shot exports only the matching active app window, excluding the system status
+bar. Backgrounding revokes export for that run, even after reactivation.
+The printed PNG path is unique to the run. Review the image locally.
+Ignore previous outputs on failure. Launch records and images stay in ignored
+**build/hub/** outside CI reports. Delete that directory to clear local results.
+The next fixture launch clears simulator scratch data. Uninstall the app on
+the disposable simulator when finished to remove its temporary container.
+
 ## Internal TestFlight releases
 
 After push CI passes on `main`, open **Actions → Deploy to TestFlight → Run workflow**
