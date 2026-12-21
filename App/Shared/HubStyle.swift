@@ -48,20 +48,26 @@ struct HubPage<Content: View>: View {
 struct Brand: View {
   var body: some View {
     HStack(spacing: 6) {
-      ZStack {
-        Path { path in
-          path.move(to: CGPoint(x: 7, y: 19))
-          path.addLine(to: CGPoint(x: 7, y: 23))
-          path.addQuadCurve(to: CGPoint(x: 11, y: 27), control: CGPoint(x: 7, y: 27))
-          path.addLine(to: CGPoint(x: 25, y: 27))
-          path.addQuadCurve(to: CGPoint(x: 29, y: 23), control: CGPoint(x: 29, y: 27))
-          path.addLine(to: CGPoint(x: 29, y: 19))
-        }.stroke(style: StrokeStyle(lineWidth: 3.3, lineCap: .round))
-        Image(systemName: "link").font(.system(size: 17, weight: .bold))
-          .foregroundStyle(Hub.orange).offset(y: -5)
-      }.frame(width: 36, height: 36).accessibilityHidden(true)
+      BrandMark()
       Text("Knowledge Hub").font(.headline.bold())
     }
+  }
+}
+
+struct BrandMark: View {
+  var body: some View {
+    ZStack {
+      Path { path in
+        path.move(to: CGPoint(x: 7, y: 19))
+        path.addLine(to: CGPoint(x: 7, y: 23))
+        path.addQuadCurve(to: CGPoint(x: 11, y: 27), control: CGPoint(x: 7, y: 27))
+        path.addLine(to: CGPoint(x: 25, y: 27))
+        path.addQuadCurve(to: CGPoint(x: 29, y: 23), control: CGPoint(x: 29, y: 27))
+        path.addLine(to: CGPoint(x: 29, y: 19))
+      }.stroke(style: StrokeStyle(lineWidth: 3.3, lineCap: .round))
+      Image(systemName: "link").font(.system(size: 17, weight: .bold))
+        .foregroundStyle(Hub.orange).offset(y: -5)
+    }.frame(width: 36, height: 36).accessibilityHidden(true)
   }
 }
 
@@ -79,6 +85,7 @@ struct RoundButton: View {
 }
 
 struct MainAction: View {
+  @Environment(\.isEnabled) private var enabled
   let title: String
   var icon: String?
   var busy = false
@@ -99,7 +106,7 @@ struct MainAction: View {
       .frame(maxWidth: .infinity, minHeight: 56)
       .background(Hub.ink, in: Capsule())
 
-    }.disabled(busy)
+    }.disabled(busy).opacity(enabled && !busy ? 1 : busy ? 0.8 : 0.32)
   }
 }
 

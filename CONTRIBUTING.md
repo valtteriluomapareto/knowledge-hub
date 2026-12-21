@@ -68,11 +68,13 @@ Use Swift 6 with complete concurrency checking. The [formatter](.swift-format.js
 uses two spaces and a 100-character line length. [SwiftLint](.swiftlint.yml)
 checks a focused set of correctness rules.
 
-After changing share handling, also try a public link in Safari and selected text
-in another app. Add a comment and paste the copied result into Notes. Check that
-one blank line separates the fields, a blank draft disables copying, and closing
-the extension returns to the host app. The automated bundle test checks registration
-and versions without driving the share sheet.
+Check first use on a clean simulator. The only action should be **Connect to GitHub**.
+Share a public link before setup and confirm Done dismisses without saving.
+After setup test links and selected text with a comment. Check that normal and
+queued captures have no copy action. Simulate a failed save, copy the Markdown
+and verify the body and comment have one blank line between them. Closing the
+extension should return to the host app. The automated bundle test checks
+registration and versions without driving the share sheet.
 
 ## Pull Requests
 
@@ -132,7 +134,7 @@ green CI on the current head still apply.
 ## GitHub capture integration
 
 The app and share extension use the same SwiftUI editor for GitHub saves and
-Copy Markdown. Only the app manages repository setup.
+recovery-only Copy Markdown. Only the app manages repository setup.
 
 - Use a separate, initialized private repository with a writable default branch.
   The public source repository is never a capture destination. Configure a fine-grained
@@ -170,7 +172,10 @@ interrupted save, verify its displayed path, and retry without creating a duplic
 
 ### Attachment acceptance on a signed iPhone
 
-Use synthetic files and a disposable private repository. Share one JPEG, PNG and
+Use synthetic files and a disposable private repository. In New capture, type
+a body and comment and use the paperclip. Try both Photos and Files, cancellation,
+replacement, removal and malformed input. Check that text survives each step,
+and that files over 1 MB can save directly from the app. Share one JPEG, PNG and
 HEIC from Photos and a PDF from Files, each with and without a comment. Compare
 the bytes with the representation the provider returned. Follow the Markdown link
 from GitHub and Obsidian. Try the same filename twice and check for distinct paths.

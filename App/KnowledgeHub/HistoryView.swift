@@ -26,9 +26,13 @@ struct HistoryView: View {
         ProgressView().frame(maxWidth: .infinity)
       } else if history.items.isEmpty && !history.failed {
         Spacer()
-        ContentUnavailableView(
-          "No captures yet", systemImage: "tray",
-          description: Text("Notes saved or queued on this iPhone will appear here."))
+        VStack(spacing: 16) {
+          Image(systemName: "tray.and.arrow.down").font(.largeTitle).foregroundStyle(Hub.orange)
+            .frame(width: 80, height: 80).background(Hub.orange.opacity(0.1), in: Circle())
+          Text("No captures yet").font(.title2.bold())
+          Text("Notes saved or queued on this iPhone will appear here.")
+            .foregroundStyle(Hub.muted)
+        }.padding(.horizontal, 24).multilineTextAlignment(.center).frame(maxWidth: .infinity)
         Spacer()
       } else {
         LazyVStack(alignment: .leading, spacing: 14) {
@@ -39,7 +43,7 @@ struct HistoryView: View {
           }
         }
         if history.items.contains(where: { $0.state == .saved }) {
-          Button("Clear completed history") { confirmClear = true }
+          Button("Clear completed history", systemImage: "trash") { confirmClear = true }
             .disabled(history.clearing)
             .font(.callout.weight(.medium)).frame(maxWidth: .infinity, minHeight: 52).padding(
               .vertical, 12)
@@ -109,13 +113,17 @@ struct HistoryRow: View {
           date
         }
       }
-      Text(verbatim: item.repository.displayName).font(.headline)
-      Label {
-        Text(verbatim: item.repository.branch)
-      } icon: {
-        Image(systemName: "arrow.triangle.branch")
+      ViewThatFits(in: .horizontal) {
+        HStack {
+          Text(verbatim: item.repository.displayName).font(.headline).fixedSize()
+          Spacer()
+          branch.fixedSize()
+        }
+        VStack(alignment: .leading, spacing: 6) {
+          Text(verbatim: item.repository.displayName).font(.headline)
+          branch
+        }
       }
-      .font(.subheadline)
       Text(verbatim: item.path).font(.footnote.monospaced()).textSelection(.enabled)
         .foregroundStyle(Hub.muted)
       if let path = item.attachmentPath {
@@ -157,6 +165,15 @@ struct HistoryRow: View {
   private var badge: some View {
     Label(status.0, systemImage: status.1).font(.subheadline.bold()).foregroundStyle(status.2)
   }
+  private var branch: some View {
+    Label {
+      Text(verbatim: item.repository.branch)
+    } icon: {
+      Image(systemName: "arrow.triangle.branch")
+    }
+    .font(.subheadline).foregroundStyle(Hub.muted)
+  }
+
   private var date: some View {
     Text(item.created, format: .dateTime.year().month(.abbreviated).day().hour().minute())
       .font(.footnote).foregroundStyle(Hub.muted)

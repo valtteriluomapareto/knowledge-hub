@@ -5,6 +5,7 @@ struct CaptureView: View {
   @Bindable var editor: CaptureEditor
   var settings: (() -> Void)?
   var history: (() -> Void)?
+  var attach: (() -> Void)?
   var close: (() -> Void)?
   @State private var copied = false
   @State private var confirmLeave = false
@@ -18,24 +19,47 @@ struct CaptureView: View {
 
   var body: some View {
     HubPage {
-      HStack {
-        Brand()
+      if !editor.loaded {
         Spacer()
-        if close != nil {
-          RoundButton(title: "Close", icon: "xmark", action: leave)
-        } else if let settings {
-          if let history {
-            RoundButton(title: "History", icon: "clock.arrow.circlepath", action: history).disabled(
-              saving)
-          }
-          RoundButton(title: "Settings", icon: "gearshape", action: settings).disabled(saving)
+        ProgressView().frame(maxWidth: .infinity)
+        Spacer()
+      } else if editor.needsSetup, let settings {
+        if editor.hasHistory, let history {
+          RoundButton(title: "History", icon: "clock.arrow.circlepath", action: history)
+            .frame(maxWidth: .infinity, alignment: .trailing)
         }
-      }.padding(.vertical, 8)
-      switch editor.session.state {
-      case .ready, .saving: compose
-      case .finished(.saved): success
-      case .finished(.queued): queued
-      case .finished(let outcome): recovery(outcome)
+        Spacer(minLength: 40)
+        VStack(spacing: 8) {
+          BrandMark().scaleEffect(92 / 36).frame(width: 92, height: 92)
+          Text("Knowledge Hub").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+        }.frame(maxWidth: .infinity)
+        Spacer(minLength: 40)
+        MainAction(title: "Connect to GitHub", icon: "link", action: settings)
+      } else {
+        HStack {
+          Brand()
+          Spacer()
+          if close != nil {
+            RoundButton(title: "Close", icon: "xmark", action: leave)
+          } else if let settings {
+            if let history {
+              RoundButton(title: "History", icon: "clock.arrow.circlepath", action: history)
+                .disabled(
+                  saving)
+            }
+            RoundButton(title: "Settings", icon: "gearshape", action: settings).disabled(saving)
+          }
+        }.padding(.vertical, 8)
+        if sharing && editor.needsSetup {
+          shareSetup
+        } else {
+          switch editor.session.state {
+          case .ready, .saving: compose
+          case .finished(.saved): success
+          case .finished(.queued): queued
+          case .finished(let outcome): recovery(outcome)
+          }
+        }
       }
     }
     .onChange(of: editor.draft.markdown) { copied = false }
@@ -58,6 +82,30 @@ struct CaptureView: View {
     }
   }
 
+  @ViewBuilder private var shareSetup: some View {
+    Text("Connect to GitHub first").font(.title.bold()).accessibilityAddTraits(.isHeader)
+      .padding(.top, 20)
+    Label(
+      "Open Knowledge Hub and connect a private repository. Then share this item again.",
+      systemImage: "lock"
+    ).foregroundStyle(Hub.muted).padding(.vertical, 16)
+    if let url = editor.draft.sourceURL {
+      Label {
+        VStack(alignment: .leading, spacing: 4) {
+          Text(verbatim: url.host() ?? "Link").font(.headline)
+          Text(verbatim: url.absoluteString).font(.subheadline).foregroundStyle(Hub.muted)
+            .lineLimit(3)
+        }
+      } icon: {
+        Image(systemName: "link").foregroundStyle(Hub.orange)
+      }
+      .padding(16).frame(maxWidth: .infinity, alignment: .leading)
+      .background(Hub.panel, in: RoundedRectangle(cornerRadius: 18))
+    }
+    Spacer(minLength: 24)
+    MainAction(title: "Done", action: leave)
+  }
+
   private func cancel() {
     operation?.cancel()
     editor.session.cancel()
@@ -77,21 +125,41 @@ struct CaptureView: View {
   }
 
   @ViewBuilder private var compose: some View {
-    Text(
-      sharing
-        ? (editor.draft.attachment != nil
-          ? "Save attachment" : editor.draft.sourceURL == nil ? "Save text" : "Save link")
-        : "New capture"
-    )
-    .font(sharing ? .title.bold() : .largeTitle.bold())
-    .accessibilityAddTraits(.isHeader)
-    .padding(.top, sharing ? 14 : 24)
+    HStack {
+      Text(
+        sharing
+          ? (editor.draft.attachment != nil
+            ? "Save attachment" : editor.draft.sourceURL == nil ? "Save text" : "Save link")
+          : "New capture"
+      )
+      .font(sharing ? .title.bold() : .largeTitle.bold())
+      .accessibilityAddTraits(.isHeader)
+      if let attach {
+        Spacer()
+        if let id = editor.picking {
+          ProgressView()
+          Button("Cancel") { editor.finishPicking(id, attachment: nil) }
+            .frame(minHeight: 44).accessibilityLabel("Cancel attachment import")
+        } else {
+          RoundButton(title: "Attach a photo or file", icon: "paperclip") {
+            editing = nil
+            attach()
+          }.disabled(saving)
+        }
+      }
+    }.padding(.top, sharing ? 14 : 24)
     VStack(alignment: .leading, spacing: 0) {
       if let file = editor.draft.attachment {
-        AttachmentLabel(info: file.info)
-      } else if let source = editor.draft.sourceURL {
+        HStack {
+          AttachmentLabel(info: file.info, queueOnly: queueOnly)
+          if attach != nil {
+            RoundButton(title: "Remove attachment", icon: "xmark", action: editor.removeAttachment)
+          }
+        }.padding(.bottom, sharing ? 0 : 16)
+      }
+      if let source = editor.draft.sourceURL {
         sourceField(source)
-      } else {
+      } else if !sharing || editor.draft.attachment == nil {
         Text("Link or text").font(.subheadline.weight(.semibold)).foregroundStyle(Hub.muted)
         TextField(
           "Link or text", text: $editor.draft.text,
@@ -148,19 +216,14 @@ struct CaptureView: View {
         MainAction(title: "Try again", icon: "arrow.clockwise") {
           operation = Task { await editor.refresh() }
         }
-      } else {
-        HStack(spacing: 12) {
-          Image(systemName: "lock")
-          Text(
-            sharing
-              ? (editor.draft.attachment == nil
-                ? "Open Knowledge Hub to connect a private repository. You can still copy this note."
-                : "Open Knowledge Hub to connect a private repository before sharing files.")
-              : "Connect a private repository to save notes. You can also copy Markdown."
-          )
-          .font(.subheadline).foregroundStyle(Hub.muted)
-        }.frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
-        if let settings { MainAction(title: "Connect GitHub", icon: "link", action: settings) }
+      } else if let settings {
+        MainAction(title: "Connect to GitHub", icon: "link", action: settings)
+      } else if sharing {
+        Text(
+          "Open Knowledge Hub to connect a private repository, then share again. Closing will discard your changes."
+        )
+        .font(.subheadline).foregroundStyle(Hub.muted)
+        MainAction(title: "Done", action: leave)
       }
       copyButton
     }
@@ -188,7 +251,7 @@ struct CaptureView: View {
   }
 
   @ViewBuilder private var copyButton: some View {
-    if editor.draft.attachment == nil {
+    if editor.offersCopy {
       Button {
         UIPasteboard.general.string = editor.draft.markdown
         copied = true
@@ -203,21 +266,26 @@ struct CaptureView: View {
     VStack(spacing: 16) {
       Spacer(minLength: 24)
       Image(systemName: "tray.and.arrow.down").font(.largeTitle).foregroundStyle(Hub.orange)
+        .frame(width: 80, height: 80).background(Hub.orange.opacity(0.10), in: Circle())
       Text("Queued on this iPhone").font(.title2.bold()).accessibilityAddTraits(.isHeader)
       Text(
-        "Your capture is on this device. Open Knowledge Hub when you’re online to finish saving to GitHub."
+        queueOnly
+          ? "Open Knowledge Hub when you’re online to upload the file and save its note."
+          : "Open Knowledge Hub when you’re online to finish saving to GitHub."
       )
       .foregroundStyle(Hub.muted)
-      if let repo = editor.destination { RepositoryLabel(repository: repo) }
+      if let repo = editor.destination {
+        Label("\(repo.displayName) · \(repo.branch)", systemImage: "lock").font(.subheadline)
+      }
       Spacer(minLength: 16)
       MainAction(title: sharing ? "Done" : "New capture", action: finish)
-      if queueOnly {
-        Text("Open the app to upload this large file.").font(.subheadline)
-      } else {
-        Button("Try again") { operation = Task { await editor.session.retry() } }.frame(
-          minHeight: 44)
+      if !queueOnly {
+        Button {
+          operation = Task { await editor.session.retry() }
+        } label: {
+          Label("Try again", systemImage: "arrow.clockwise")
+        }.frame(minHeight: 44)
       }
-      copyButton
     }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
   }
 
@@ -319,11 +387,13 @@ struct CaptureView: View {
 
 struct AttachmentLabel: View {
   let info: AttachmentInfo
+  var queueOnly = false
 
   var body: some View {
     HStack(spacing: 12) {
       Image(systemName: info.kind == .pdf ? "doc.richtext" : "photo")
         .font(.title2).foregroundStyle(Hub.orange)
+        .frame(width: 44, height: 44).background(Color(uiColor: .systemBackground), in: Circle())
       VStack(alignment: .leading, spacing: 6) {
         Text(
           verbatim: info.label + " · "
@@ -331,7 +401,7 @@ struct AttachmentLabel: View {
         )
         .font(.headline)
         Text(
-          info.requiresApp
+          queueOnly
             ? "Open Knowledge Hub after queueing to upload the file."
             : "The note will link to the original file."
         )

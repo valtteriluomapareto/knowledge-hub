@@ -6,11 +6,55 @@ import Observation
 final class CaptureEditor {
   private let original: Capture
   var draft: Capture
-  var edited: Bool { draft.text != original.text || draft.comment != original.comment }
+  var edited: Bool {
+    draft.text != original.text || draft.comment != original.comment
+      || draft.attachment !== original.attachment
+  }
   private(set) var session: SaveSession
   private(set) var repository: Repository?
   private(set) var readError = false
-  private let service: InboxService
+  let service: InboxService
+  private(set) var loaded = false
+  private(set) var hasHistory = false
+  private(set) var picking: UUID?
+
+  var needsSetup: Bool {
+    loaded && !readError && repository == nil && session.state == .ready && !edited
+      && picking == nil
+  }
+
+  var offersCopy: Bool {
+    guard draft.attachment == nil else { return false }
+    switch session.state {
+    case .ready: return session.lastError != nil
+    case .finished(.failed), .finished(.unconfirmed), .finished(.conflict): return true
+    default: return false
+    }
+  }
+
+  func beginPicking() -> UUID {
+    let id = UUID()
+    picking = id
+    return id
+  }
+
+  func finishPicking(_ id: UUID, attachment: StagedAttachment?) {
+    guard id == picking else { return }
+    picking = nil
+    guard session.state == .ready, let attachment else { return }
+    replaceAttachment(attachment)
+  }
+
+  func removeAttachment() {
+    guard session.state == .ready else { return }
+    picking = nil
+    replaceAttachment(nil)
+  }
+
+  private func replaceAttachment(_ file: StagedAttachment?) {
+    draft = Capture(
+      text: draft.text, comment: draft.comment, sourceURL: draft.sourceURL, attachment: file)
+  }
 
   init(draft: Capture = Capture(), service: InboxService = .shared) {
     original = draft
@@ -23,7 +67,7 @@ final class CaptureEditor {
   var destination: Repository? { session.note?.repository ?? repository }
 
   var canSave: Bool {
-    session.state == .ready && repository != nil
+    session.state == .ready && picking == nil && repository != nil
       && (draft.attachment != nil
         || !draft.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
   }
@@ -31,11 +75,15 @@ final class CaptureEditor {
   func refresh() async {
     do {
       let current = try await service.destination()
+      let history = current == nil ? (try? await service.entries().isEmpty) == false : false
       guard !Task.isCancelled else { return }
+      loaded = true
+      hasHistory = history
       repository = current
       readError = false
     } catch {
       guard !Task.isCancelled else { return }
+      loaded = true
       repository = nil
       readError = true
     }
