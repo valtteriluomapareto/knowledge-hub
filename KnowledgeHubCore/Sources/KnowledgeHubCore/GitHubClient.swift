@@ -1,0 +1,264 @@
+import Foundation
+
+private final class BlockRedirects: NSObject, URLSessionTaskDelegate {
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask,
+    willPerformHTTPRedirection response: HTTPURLResponse,
+    newRequest request: URLRequest, completionHandler: @escaping @Sendable (URLRequest?) -> Void
+  ) {
+    completionHandler(nil)
+  }
+}
+
+public struct GitHubClient: Sendable {
+  struct Response: Sendable {
+    let status: Int
+    let data: Data
+    let hasNext: Bool
+
+    init(status: Int, data: Data, hasNext: Bool = false) {
+      self.status = status
+      self.data = data
+      self.hasNext = hasNext
+    }
+
+    static func hasNextPage(_ link: String?) -> Bool {
+      link?.split(separator: ",").contains { entry in
+        entry.split(separator: ";").dropFirst().contains {
+          $0.trimmingCharacters(in: .whitespaces) == #"rel="next""#
+        }
+      } ?? false
+    }
+  }
+
+  typealias Transport = @Sendable (URLRequest) async throws -> Response
+  private let send: Transport
+
+  init(send: @escaping Transport) { self.send = send }
+
+  public init() {
+    let config = URLSessionConfiguration.ephemeral
+    config.urlCache = nil
+    config.httpShouldSetCookies = false
+    config.urlCredentialStorage = nil
+    config.timeoutIntervalForResource = 30
+    let session = URLSession(configuration: config)
+    send = { request in
+      let (data, response) = try await session.data(for: request, delegate: BlockRedirects())
+      guard let response = response as? HTTPURLResponse, response.url == request.url else {
+        throw CaptureFailure.unavailable
+      }
+      return Response(
+        status: response.statusCode, data: data,
+        hasNext: Response.hasNextPage(response.value(forHTTPHeaderField: "Link")))
+    }
+  }
+
+  private struct Metadata: Decodable {
+    let id: Int64
+    let full_name: String
+    let default_branch: String?
+    let visibility: String?
+    let `private`: Bool
+
+    var destination: Repository? {
+      guard self.private, visibility == "private", id > 0, GitHubClient.validFullName(full_name),
+        let branch = default_branch, !branch.isEmpty
+      else { return nil }
+      return Repository(id: id, fullName: full_name, branch: branch)
+    }
+  }
+
+  private static func validName(_ part: String) -> Bool {
+    !part.isEmpty && part != "." && part != ".." && part.utf8.count <= 100
+      && part.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber || "-_.".contains($0)) }
+  }
+
+  private static func validFullName(_ name: String) -> Bool {
+    let parts = name.split(separator: "/", omittingEmptySubsequences: false)
+    return parts.count == 2 && parts.allSatisfy { validName(String($0)) }
+  }
+
+  private func request(for name: String, token: String, path: String = "", branch: String? = nil)
+    throws -> URLRequest
+  {
+    guard Self.validFullName(name) else { throw CaptureFailure.invalidSettings }
+    let items = branch.map { [URLQueryItem(name: "ref", value: $0)] }
+    return try request(path: "/repos/\(name)\(path)", token: token, items: items)
+  }
+
+  private func request(path: String, token: String, items: [URLQueryItem]?) throws -> URLRequest {
+    guard !token.isEmpty, token.utf8.allSatisfy({ (33...126).contains($0) }) else {
+      throw CaptureFailure.invalidSettings
+    }
+    var components = URLComponents()
+    components.scheme = "https"
+    components.host = "api.github.com"
+    components.path = path
+    components.queryItems = items
+    components.percentEncodedQuery = components.percentEncodedQuery?.replacingOccurrences(
+      of: "+", with: "%2B")
+    guard let url = components.url else { throw CaptureFailure.invalidSettings }
+    var request = URLRequest(url: url, cachePolicy: .reloadIgnoringLocalCacheData)
+    request.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
+    request.setValue("application/vnd.github+json", forHTTPHeaderField: "Accept")
+    request.setValue("2022-11-28", forHTTPHeaderField: "X-GitHub-Api-Version")
+    request.setValue("KnowledgeHub-iOS", forHTTPHeaderField: "User-Agent")
+    return request
+  }
+
+  /// Enumerate metadata only. Write permission is established by the first real save.
+  public func repositories(token: String) async throws -> [Repository] {
+    var repositories: [Repository] = []
+    var seen = Set<Int64>()
+    var page = 1
+    while true {
+      // Only use the Link relation. Never forward a credential to a URL from a response.
+      let query = try request(
+        path: "/user/repos", token: token,
+        items: [
+          URLQueryItem(name: "visibility", value: "private"),
+          URLQueryItem(name: "per_page", value: "100"),
+          URLQueryItem(name: "page", value: String(page)),
+        ])
+      let response = try await get(query)
+      guard let entries = try? JSONDecoder().decode([Metadata].self, from: response.data)
+      else { throw CaptureFailure.unavailable }
+      for entry in entries {
+        if let repo = entry.destination, seen.insert(repo.id).inserted { repositories.append(repo) }
+      }
+      if !response.hasNext { return repositories }
+      page += 1
+    }
+  }
+
+  public func connect(repository: Repository, token: String) async throws -> GitHubAccount {
+    let confirmed = try await metadata(name: repository.fullName, token: token)
+    guard confirmed == repository else { throw CaptureFailure.destinationChanged }
+    return GitHubAccount(repository: confirmed, token: token)
+  }
+
+  private func get(_ query: URLRequest) async throws -> Response {
+    try Task.checkCancellation()
+    let response: Response
+    do { response = try await send(query) } catch {
+      try Task.checkCancellation()
+      throw CaptureFailure.offline
+    }
+    try Task.checkCancellation()
+    guard response.status == 200 else { throw Self.failure(for: response.status) }
+    return response
+  }
+
+  private func metadata(name: String, token: String) async throws -> Repository {
+    let response = try await get(request(for: name, token: token))
+    guard let metadata = try? JSONDecoder().decode(Metadata.self, from: response.data),
+      let repo = metadata.destination, repo.fullName.lowercased() == name.lowercased()
+    else { throw CaptureFailure.unsafeDestination }
+    return repo
+  }
+
+  private static func failure(for status: Int) -> CaptureFailure {
+    switch status {
+    case 401: .authentication
+    case 403: .accessDenied
+    case 404: .unavailable
+    case 429: .rateLimited
+    case 300..<400: .unsafeDestination
+    default: .rejected
+    }
+  }
+
+  /// A retry must check the same file before attempting a second create.
+  public func save(_ note: InboxNote, using account: GitHubAccount, recheck: Bool = false) async
+    -> SaveOutcome
+  {
+    let repo = note.repository
+    guard repo == account.repository else { return .failed(.destinationChanged) }
+    do {
+      guard try await metadata(name: repo.fullName, token: account.token) == repo else {
+        return .failed(.destinationChanged)
+      }
+      if recheck {
+        switch await inspect(note, token: account.token) {
+        case .matches: return .saved(commit: nil)
+        case .different: return .conflict
+        case .unknown: return .unconfirmed
+        case .missing: break
+        }
+        guard try await metadata(name: repo.fullName, token: account.token) == repo else {
+          return .failed(.destinationChanged)
+        }
+      }
+      var put = try request(
+        for: repo.fullName, token: account.token, path: "/contents/\(note.path)")
+      put.httpMethod = "PUT"
+      put.setValue("application/json", forHTTPHeaderField: "Content-Type")
+      // Omit sha: this request must never replace a file.
+      put.httpBody = try JSONEncoder().encode([
+        "branch": repo.branch, "message": "Save inbox note",
+        "content": note.bytes.base64EncodedString(),
+      ])
+      try Task.checkCancellation()
+      return await create(put, note: note, token: account.token)
+    } catch let error as CaptureFailure { return .failed(error) } catch {
+      return .failed(.unavailable)
+    }
+  }
+
+  private struct Receipt: Decodable {
+    struct File: Decodable { let path: String }
+    struct Commit: Decodable { let sha: String }
+    let content: File
+    let commit: Commit
+  }
+
+  private func create(_ put: URLRequest, note: InboxNote, token: String) async -> SaveOutcome {
+    var rejection: CaptureFailure?
+    if let response = try? await send(put) {
+      let status = response.status
+      if status == 201, let receipt = try? JSONDecoder().decode(Receipt.self, from: response.data),
+        receipt.content.path == note.path, receipt.commit.sha.count == 40,
+        receipt.commit.sha.allSatisfy(\.isHexDigit)
+      {
+        return .saved(commit: receipt.commit.sha)
+      }
+      if status == 409 || status == 422 {
+        rejection = .rejected
+      } else if (300..<500).contains(status) && status != 408 {
+        return .failed(Self.failure(for: status))
+      }
+    }
+    guard !Task.isCancelled else { return .unconfirmed }
+    switch await inspect(note, token: token) {
+    case .matches: return .saved(commit: nil)
+    case .different: return .conflict
+    case .missing: return rejection.map(SaveOutcome.failed) ?? .unconfirmed
+    case .unknown: return .unconfirmed
+    }
+  }
+
+  private enum Inspection { case matches, different, missing, unknown }
+  private struct StoredFile: Decodable {
+    let path: String
+    let type: String
+    let encoding: String
+    let content: String
+  }
+
+  private func inspect(_ note: InboxNote, token: String) async -> Inspection {
+    let repo = note.repository
+    guard !Task.isCancelled,
+      let query = try? request(
+        for: repo.fullName, token: token, path: "/contents/\(note.path)", branch: repo.branch),
+      let response = try? await send(query)
+    else { return .unknown }
+    if response.status == 404 { return .missing }
+    guard response.status == 200,
+      let file = try? JSONDecoder().decode(StoredFile.self, from: response.data),
+      file.type == "file", file.path == note.path, file.encoding == "base64",
+      let bytes = Data(base64Encoded: file.content.components(separatedBy: .newlines).joined())
+    else { return .unknown }
+    return bytes == note.bytes ? .matches : .different
+  }
+}
