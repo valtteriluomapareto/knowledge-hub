@@ -27,6 +27,7 @@ public struct GitHubAccount: Codable, Sendable, CustomStringConvertible,
 }
 
 public enum CaptureFailure: String, Codable, Error, Equatable, Sendable {
+  case invalidAttachment, attachmentTooLarge, multipleAttachments, missingAttachment
   case storage, invalidCapture, tooLarge, invalidSettings, unconfigured, keychain
   case authentication, accessDenied, unavailable, unsafeDestination, destinationChanged
   case offline, rateLimited, rejected
@@ -45,9 +46,11 @@ public enum SaveOutcome: Equatable, Sendable {
 public struct InboxNote: Sendable {
   public let id: UUID
   public let created: Date
+  public let attachment: StagedAttachment?
   init(entry: QueueEntry, bytes: Data) {
     id = entry.id
     created = entry.created
+    attachment = nil
     repository = entry.repository
     path = entry.path
     self.bytes = bytes
@@ -59,12 +62,16 @@ public struct InboxNote: Sendable {
   public init(capture: Capture, repository: Repository, id: UUID = UUID(), created: Date = Date())
     throws
   {
-    guard !capture.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+    guard
+      capture.attachment != nil
+        || !capture.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else {
       throw CaptureFailure.invalidCapture
     }
     self.repository = repository
     self.id = id
     self.created = created
+    attachment = capture.attachment
     let identifier = id.uuidString.lowercased()
     path = "inbox/\(identifier).md"
     var lines = [
@@ -79,7 +86,11 @@ public struct InboxNote: Sendable {
       let quoted = String(decoding: try encoder.encode(url.absoluteString), as: UTF8.self)
       lines.append("source_url: \(quoted)")
     }
-    lines += ["category: null", "---", "", capture.markdown, ""]
+    lines += ["category: null", "---", ""]
+    if let info = attachment?.info {
+      lines += ["[Open \(info.label)](\(info.relativePath(id)))", ""]
+    }
+    if !capture.markdown.isEmpty { lines += [capture.markdown, ""] }
     bytes = Data(lines.joined(separator: "\n").utf8)
     // Keep retry verification within GitHub's inline Contents API response limit.
     guard bytes.count <= 1_000_000 else { throw CaptureFailure.tooLarge }

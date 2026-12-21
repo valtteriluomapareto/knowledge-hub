@@ -9,6 +9,8 @@ let package = Package(
   ],
   targets: [
     .target(name: "KnowledgeHubCore"),
-    .testTarget(name: "KnowledgeHubCoreTests", dependencies: ["KnowledgeHubCore"]),
+    .testTarget(
+      name: "KnowledgeHubCoreTests", dependencies: ["KnowledgeHubCore"],
+      resources: [.copy("Fixtures")]),
   ]
 )

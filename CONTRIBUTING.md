@@ -161,3 +161,18 @@ Check that Close warns before losing edits, that updating the token starts maske
 after Back, and that setup preserves a draft. With a slow connection, go back
 during discovery and check that late results do not reopen the picker. Try an
 interrupted save, verify its displayed path, and retry without creating a duplicate.
+
+### Attachment acceptance on a signed iPhone
+
+Use synthetic files and a disposable private repository. Share one JPEG, PNG and
+HEIC from Photos and a PDF from Files, each with and without a comment. Compare
+the bytes with the representation the provider returned. Follow the Markdown link
+from GitHub and Obsidian. Try the same filename twice and check for distinct paths.
+
+Test 999,999, 1,000,000 and 1,000,001 bytes, then 9,999,999, 10,000,000 and
+10,000,001 bytes. Check extension memory at the cap and that large uploads wait for
+the app. Interrupt a large upload on a slow connection and retry on Wi-Fi.
+Try a broken file, an unsupported type, multiple items and full storage.
+Queue offline, terminate, reopen and reconnect. Interrupt after each GitHub write.
+Check that a retry reuses both paths, restores a missing file and stops on a
+replacement. Verify the app leaves unresolved work intact when clearing History.

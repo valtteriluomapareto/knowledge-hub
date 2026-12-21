@@ -1,0 +1,130 @@
+import CoreGraphics
+import CryptoKit
+import Foundation
+import ImageIO
+import UniformTypeIdentifiers
+
+public struct AttachmentInfo: Codable, Sendable {
+  public enum Kind: String, Codable, CaseIterable, Sendable {
+    case jpeg = "jpg", png, heic, pdf
+
+    public var type: UTType {
+      switch self {
+      case .jpeg: .jpeg
+      case .png: .png
+      case .heic: .heic
+      case .pdf: .pdf
+      }
+    }
+  }
+
+  public static let limit = 10_000_000
+  public let kind: Kind
+  public let size: Int
+  private let digest: Data
+  public var requiresApp: Bool { size > 1_000_000 }
+  public var label: String { kind == .jpeg ? "JPEG" : kind.rawValue.uppercased() }
+
+  func relativePath(_ id: UUID) -> String {
+    "assets/\(id.uuidString.lowercased()).\(kind.rawValue)"
+  }
+
+  func matches(_ data: Data) -> Bool {
+    data.count == size && Data(SHA256.hash(data: data)) == digest
+  }
+
+  init(kind: Kind, data: Data) throws {
+    guard !data.isEmpty else { throw CaptureFailure.invalidAttachment }
+    guard data.count <= Self.limit else { throw CaptureFailure.attachmentTooLarge }
+    if kind == .pdf {
+      guard let provider = CGDataProvider(data: data as CFData),
+        let document = CGPDFDocument(provider), document.numberOfPages > 0
+      else {
+        throw CaptureFailure.invalidAttachment
+      }
+    } else {
+      guard let image = CGImageSourceCreateWithData(data as CFData, nil),
+        let type = CGImageSourceGetType(image), type as String == kind.type.identifier,
+        CGImageSourceGetCount(image) > 0, CGImageSourceGetStatus(image) == .statusComplete,
+        CGImageSourceCopyPropertiesAtIndex(image, 0, nil) != nil
+      else { throw CaptureFailure.invalidAttachment }
+    }
+    self.kind = kind
+    size = data.count
+    digest = Data(SHA256.hash(data: data))
+  }
+}
+
+/// The provider URL expires when its callback returns. Only this protected draft outlives it.
+public final class StagedAttachment: Sendable {
+  public let info: AttachmentInfo
+  let url: URL
+
+  init(info: AttachmentInfo, url: URL) {
+    self.info = info
+    self.url = url
+  }
+  deinit { try? FileManager.default.removeItem(at: url) }
+}
+
+extension CaptureQueue {
+  public func stage(_ url: URL, as kind: AttachmentInfo.Kind) throws -> StagedAttachment {
+    let data: Data
+    do {
+      guard url.isFileURL,
+        try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
+      else { throw CaptureFailure.invalidAttachment }
+      let file = try FileHandle(forReadingFrom: url)
+      defer { try? file.close() }
+      let size = try file.seekToEnd()
+      guard size <= AttachmentInfo.limit else { throw CaptureFailure.attachmentTooLarge }
+      try file.seek(toOffset: 0)
+      guard let bytes = try file.read(upToCount: AttachmentInfo.limit + 1), bytes.count == size
+      else {
+        throw CaptureFailure.invalidAttachment
+      }
+      data = bytes
+    } catch { throw error as? CaptureFailure ?? .invalidAttachment }
+    let info = try AttachmentInfo(kind: kind, data: data)
+    let target = directory.appending(path: UUID().uuidString + ".draft")
+    do {
+      try locked { try persist(data, at: target) }
+      return StagedAttachment(info: info, url: target)
+    } catch { throw CaptureFailure.storage }
+  }
+
+  func payload(_ id: UUID) -> URL { directory.appending(path: id.uuidString + ".blob") }
+
+  func localFile(_ id: UUID, matching info: AttachmentInfo) throws -> Data {
+    guard let data = try? Data(contentsOf: payload(id), options: .mappedIfSafe), info.matches(data)
+    else { throw CaptureFailure.missingAttachment }
+    return data
+  }
+}
+
+extension CaptureQueue {
+  /// An extension can be terminated before deinit or between the two local writes.
+  public func cleanAbandonedFiles(now: Date = Date()) throws {
+    let manager = FileManager.default
+    guard manager.fileExists(atPath: directory.path) else { return }
+    let urls = try manager.contentsOfDirectory(
+      at: directory, includingPropertiesForKeys: [.contentModificationDateKey])
+    for url in urls where url.pathExtension == "draft" || url.pathExtension == "blob" {
+      guard let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
+        let date = try? url.resourceValues(forKeys: [.contentModificationDateKey])
+          .contentModificationDate,
+        now.timeIntervalSince(date) > 86_400
+      else { continue }
+      try locked {
+        if url.pathExtension == "blob" {
+          do {
+            guard try read(id).state == .saved else { return }
+          } catch CocoaError.fileReadNoSuchFile {
+            // The extension exited before creating a record.
+          } catch { return }
+        }
+        try? manager.removeItem(at: url)
+      }
+    }
+  }
+}

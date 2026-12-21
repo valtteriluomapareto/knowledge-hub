@@ -21,13 +21,16 @@ final class ShareViewController: UIViewController {
     host.didMove(toParent: self)
 
     loading = Task { [weak self, weak host] in
-      let draft = await ShareInput.load(providers, fallback: fallback)
-      guard !Task.isCancelled, let self, !completed else { return }
-      guard let draft else {
-        completed = true
-        extensionContext?.cancelRequest(withError: CocoaError(.fileReadCorruptFile))
+      let draft: Capture
+      do {
+        draft = try await ShareInput.capture(providers, fallback: fallback)
+      } catch {
+        guard !Task.isCancelled, self?.completed == false else { return }
+        host?.rootView = ShareSheet(
+          error: error as? CaptureFailure ?? .invalidAttachment, close: sheet.close)
         return
       }
+      guard !Task.isCancelled, let self, !completed else { return }
       let editor = CaptureEditor(draft: draft)
       await editor.refresh()
       guard !Task.isCancelled, !completed else { return }
@@ -45,11 +48,12 @@ final class ShareViewController: UIViewController {
 
 private struct ShareSheet: View {
   var editor: CaptureEditor?
+  var error: CaptureFailure?
   let close: () -> Void
 
   private var height: CGFloat {
     switch editor?.session.state {
-    case nil: 180
+    case nil: error == nil ? 180 : 400
     case .finished(.saved): 370
     case .finished: 580
     default: 650
@@ -67,7 +71,18 @@ private struct ShareSheet: View {
           Spacer()
           RoundButton(title: "Close", icon: "xmark", action: close)
         }.padding(.horizontal, 20).padding(.top, 8)
-        ProgressView().frame(maxHeight: .infinity)
+        if let error {
+          ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+              Label("Can’t share this item", systemImage: "exclamationmark.circle").font(
+                .title2.bold())
+              Text(error.message).foregroundStyle(Hub.muted)
+              MainAction(title: "Done", action: close)
+            }.padding(20)
+          }
+        } else {
+          ProgressView().frame(maxHeight: .infinity)
+        }
       }
     }
     .frame(maxWidth: .infinity, maxHeight: height)

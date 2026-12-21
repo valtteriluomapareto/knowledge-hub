@@ -32,9 +32,13 @@ public struct GitHubClient: Sendable {
   }
 
   typealias Transport = @Sendable (URLRequest) async throws -> Response
-  private let send: Transport
+  private let transport: @Sendable (URLRequest, Int?) async throws -> Response
 
-  init(send: @escaping Transport) { self.send = send }
+  private func send(_ request: URLRequest, limit: Int? = nil) async throws -> Response {
+    try await transport(request, limit)
+  }
+
+  init(send: @escaping Transport) { self.transport = { request, _ in try await send(request) } }
 
   public init() {
     let config = URLSessionConfiguration.ephemeral
@@ -43,8 +47,26 @@ public struct GitHubClient: Sendable {
     config.urlCredentialStorage = nil
     config.timeoutIntervalForResource = 30
     let session = URLSession(configuration: config)
-    send = { request in
-      let (data, response) = try await session.data(for: request, delegate: BlockRedirects())
+    transport = { request, limit in
+      let data: Data
+      let response: URLResponse
+      if let limit {
+        // A replaced remote file may be arbitrarily large. Never buffer more than the cap.
+        let (bytes, metadata) = try await session.bytes(for: request, delegate: BlockRedirects())
+        response = metadata
+        var buffer = Data()
+        buffer.reserveCapacity(limit + 1)
+        for try await byte in bytes {
+          buffer.append(byte)
+          if buffer.count > limit {
+            bytes.task.cancel()
+            break
+          }
+        }
+        data = buffer
+      } else {
+        (data, response) = try await session.data(for: request, delegate: BlockRedirects())
+      }
       guard let response = response as? HTTPURLResponse, response.url == request.url else {
         throw CaptureFailure.unavailable
       }
@@ -177,6 +199,7 @@ public struct GitHubClient: Sendable {
   ) async
     -> SaveOutcome
   {
+    guard note.attachment == nil else { return .failed(.missingAttachment) }
     let repo = note.repository
     guard repo == account.repository else { return .failed(.destinationChanged) }
     do {
@@ -265,5 +288,67 @@ public struct GitHubClient: Sendable {
       let bytes = Data(base64Encoded: file.content.components(separatedBy: .newlines).joined())
     else { return .unknown }
     return bytes == note.bytes ? .matches : .different
+  }
+}
+
+extension GitHubClient {
+  struct UnverifiedWrite: Error { let reason: CaptureFailure }
+
+  /// Only a matching raw read permits the note to be published, including after a 201.
+  func ensureAttachment(
+    _ info: AttachmentInfo, path: String, repository: Repository,
+    account: GitHubAccount, local: () throws -> Data,
+    beforeWrite: @Sendable () async throws -> Void
+  ) async throws -> SaveOutcome? {
+    guard repository == account.repository else { throw CaptureFailure.destinationChanged }
+    let token = account.token
+    _ = try await connect(repository: repository, token: token)
+    var query = try request(
+      for: repository.fullName, token: token, path: "/contents/" + path, branch: repository.branch)
+    query.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
+
+    func inspectFile() async throws -> Inspection {
+      try Task.checkCancellation()
+      let response: Response
+      do { response = try await send(query, limit: info.size) } catch { return .unknown }
+      switch response.status {
+      case 200: return info.matches(response.data) ? .matches : .different
+      case 404: return .missing
+      case 401, 403, 429, 300..<400: throw Self.failure(for: response.status)
+      default: return .unknown
+      }
+    }
+
+    switch try await inspectFile() {
+    case .matches: return nil
+    case .different: return .conflict
+    case .unknown: return .unconfirmed
+    case .missing: break
+    }
+
+    var put = try request(for: repository.fullName, token: token, path: "/contents/" + path)
+    put.httpMethod = "PUT"
+    put.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    put.httpBody = try JSONEncoder().encode([
+      "branch": repository.branch, "message": "Save inbox attachment",
+      "content": try local().base64EncodedString(),
+    ])
+    _ = try await connect(repository: repository, token: token)
+    try await beforeWrite()
+    try Task.checkCancellation()
+    let status = try? await send(put).status
+    if let status, (300..<500).contains(status), ![408, 409, 422].contains(status) {
+      return .failed(Self.failure(for: status))
+    }
+    let verification: Inspection
+    do { verification = try await inspectFile() } catch let error as CaptureFailure {
+      throw UnverifiedWrite(reason: error)
+    }
+    switch verification {
+    case .matches: return nil
+    case .different: return .conflict
+    case .missing: return status == 422 ? .failed(.rejected) : .unconfirmed
+    case .unknown: return .unconfirmed
+    }
   }
 }
