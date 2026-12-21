@@ -12,13 +12,27 @@ struct RepositoryChoices: Sendable {
 
 /// One setup session per settings flow. Only Connect persists the pending token.
 actor InboxService {
+  static let shared = InboxService()
+  static var sharedQueue: CaptureQueue? {
+    FileManager.default.containerURL(
+      forSecurityApplicationGroupIdentifier: "group.dev.valtteriluoma.knowledgehub"
+    )
+    .map { CaptureQueue(directory: $0.appending(path: "Captures", directoryHint: .isDirectory)) }
+  }
+
+  private let queue: CaptureQueue?
+  private var uploads: [UUID: Task<SaveOutcome, Never>] = [:]
   private let keychain: AccountKeychain
   private let client: GitHubClient
   private var discoveryID: UUID?
   private var pendingToken: String?
   private var connecting: UUID?
 
-  init(keychain: AccountKeychain = .shared, client: GitHubClient = GitHubClient()) {
+  init(
+    keychain: AccountKeychain = .shared, client: GitHubClient = GitHubClient(),
+    queue: CaptureQueue? = InboxService.sharedQueue
+  ) {
+    self.queue = queue
     self.keychain = keychain
     self.client = client
   }
@@ -74,6 +88,7 @@ actor InboxService {
       let account = try await client.connect(repository: repository, token: token)
       try checkCurrent(choices.id)
       try await keychain.store(account)
+      for upload in uploads.values { upload.cancel() }
       try checkCurrent(choices.id)
       cancelDiscovery()
       return account.repository
@@ -86,12 +101,50 @@ actor InboxService {
   func disconnect() async throws {
     cancelDiscovery()
     try await keychain.remove()
+    for upload in uploads.values { upload.cancel() }
   }
 
   func submit(_ note: InboxNote, recheck: Bool) async -> SaveOutcome {
-    do {
-      guard let account = try await keychain.read() else { return .failed(.unconfigured) }
-      return await client.save(note, using: account, recheck: recheck)
-    } catch { return .failed(.keychain) }
+    guard let queue else { return .failed(.storage) }
+    if !recheck {
+      do { try queue.enqueue(note) } catch { return .failed(.storage) }
+    }
+    return await deliver(note.id)
+  }
+
+  func deliver(_ id: UUID, scheduled: Bool = false) async -> SaveOutcome {
+    guard let queue else { return .failed(.storage) }
+    if let active = uploads[id] { return await active.value }
+    let task = Task { [client, keychain] in
+      await queue.deliver(id, client: client, scheduled: scheduled) {
+        try await keychain.read()
+      }
+    }
+    uploads[id] = task
+    defer { uploads[id] = nil }
+    return await withTaskCancellationHandler {
+      await task.value
+    } onCancel: {
+      task.cancel()
+    }
+  }
+
+  func entries() throws -> [QueueEntry] {
+    guard let queue else { throw CaptureFailure.storage }
+    return try queue.entries()
+  }
+
+  /// A foreground activation may restore access. After that, honor bounded retry dates.
+  func resume(onActivation: Bool) async {
+    guard let items = try? entries() else { return }
+    for item in items.reversed() {
+      guard !Task.isCancelled else { return }
+      switch item.state {
+      case .saved, .conflicted, .failed: continue
+      case .paused: if !onActivation { continue }
+      default: if !onActivation && !item.isDue(at: Date()) { continue }
+      }
+      _ = await deliver(item.id, scheduled: !onActivation)
+    }
   }
 }

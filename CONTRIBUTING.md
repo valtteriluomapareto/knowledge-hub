@@ -139,10 +139,13 @@ Copy Markdown. Only the app manages repository setup.
   Both Info plists have to resolve to that same group. The account is device-only and
   available while unlocked. Disconnect removes it locally. Revoke the token on GitHub
   to invalidate it elsewhere.
-- Both targets use the same in-memory save session. Keep the editor open for the
-  request. Preserve the immutable note until the outcome is known. A cancelled request
-  may still have reached GitHub. An unconfirmed result needs a check of that same path.
-  Closing the editor loses this recovery state.
+- Register the App Group `group.dev.valtteriluoma.knowledgehub` for both targets
+  on the signing team. Both use the same entitlements file. Local builds for a
+  different team need their own registered group and matching container identifier.
+- The app and extension enqueue the immutable payload before upload. A short lock
+  protects atomic record changes. An expiring owner ID guards each upload. After a
+  restart or lost acknowledgement, check the original file before any new create.
+  No background URL session is used. Keep the app open and unlocked for retries.
 - The app rechecks repository ID, private visibility and default branch before writes.
   It cannot guard against changes made by the repository owner after the check.
   A note including metadata may use up to 1,000,000 UTF-8 bytes for inline verification.

@@ -2,7 +2,7 @@ import Foundation
 import KnowledgeHubCore
 import Observation
 
-/// One editor lifetime. The immutable note survives manual retries, never dismissal.
+/// Presents one editor attempt. The queue retains committed work across dismissals.
 @MainActor @Observable
 final class SaveSession {
   enum State: Equatable {
@@ -35,17 +35,29 @@ final class SaveSession {
   func retry() async {
     guard let note, !Task.isCancelled else { return }
     switch state {
-    case .finished(.failed), .finished(.unconfirmed):
+    case .finished(.queued), .finished(.failed), .finished(.unconfirmed):
       await run(note, recheck: true)
     default: return
+    }
+  }
+
+  func reconcile(_ entry: QueueEntry) {
+    guard entry.id == note?.id, case .finished = state else { return }
+    lastError = entry.reason
+    switch entry.state {
+    case .saved: state = .finished(.saved(commit: nil))
+    case .queued: state = .finished(.queued)
+    case .conflicted: state = .finished(.conflict)
+    case .paused, .failed:
+      state = .finished(entry.uncertain ? .unconfirmed : .failed(entry.reason ?? .unavailable))
+    case .unconfirmed: state = .finished(.unconfirmed)
+    case .uploading: break
     }
   }
 
   func cancel() {
     guard state == .saving else { return }
     active?.cancel()
-    active = nil
-    state = .finished(.unconfirmed)
   }
 
   private func run(_ note: InboxNote, recheck: Bool) async {
@@ -59,11 +71,18 @@ final class SaveSession {
     } onCancel: {
       task.cancel()
     }
-    guard !task.isCancelled else {
-      if active == task { cancel() }
+    guard active == task else { return }
+    active = nil
+    if !recheck && result == .failed(.storage) {
+      self.note = nil
+      lastError = .storage
+      state = .ready
       return
     }
-    active = nil
+    guard !task.isCancelled else {
+      state = .finished(.unconfirmed)
+      return
+    }
     if case .failed(let reason) = result {
       lastError = reason
       // An unsuccessful check says nothing about a previous, possibly committed write.

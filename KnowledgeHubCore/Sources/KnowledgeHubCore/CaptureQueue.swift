@@ -1,0 +1,218 @@
+import Darwin
+import Foundation
+
+public struct QueueEntry: Codable, Identifiable, Sendable {
+  public enum State: String, Codable, Sendable {
+    case queued, uploading, unconfirmed, paused, failed, conflicted, saved
+  }
+  public let id: UUID
+  public let created: Date
+  public let repository: Repository
+  public var path: String { "inbox/\(id.uuidString.lowercased()).md" }
+  public internal(set) var state: State = .queued
+  public internal(set) var reason: CaptureFailure?
+  public internal(set) var nextAttempt: Date?
+  var bytes: Data?
+  var owner: UUID?
+  var attempts = 0
+  public internal(set) var uncertain = false
+
+  public func isDue(at date: Date) -> Bool {
+    switch state {
+    case .queued, .uploading, .unconfirmed:
+      return nextAttempt.map { $0 <= date } ?? true
+    case .failed, .conflicted, .saved, .paused: return false
+    }
+  }
+
+  mutating func record(_ outcome: SaveOutcome, now: Date) {
+    owner = nil
+    nextAttempt = nil
+    reason = nil
+    switch outcome {
+    case .saved:
+      state = .saved
+      bytes = nil
+      uncertain = false
+      attempts = 0
+    case .conflict: state = .conflicted
+    case .queued: state = .queued
+    case .unconfirmed:
+      state = .unconfirmed
+      uncertain = true
+    case .failed(let failure):
+      reason = failure
+      switch failure {
+      case .offline, .rateLimited, .unavailable:
+        state = uncertain ? .unconfirmed : .queued
+      case .keychain, .authentication, .accessDenied, .unconfigured, .unsafeDestination,
+        .destinationChanged:
+        state = .paused
+      default: state = .failed
+      }
+    }
+    if state == .queued || state == .unconfirmed {
+      let delay = reason == .rateLimited ? 60 : min(60, 2 << min(5, max(0, attempts - 1)))
+      nextAttempt = now.addingTimeInterval(TimeInterval(delay))
+    }
+  }
+}
+
+/// One atomically replaced file per capture. The lock protects only local transitions.
+/// No network operation or Swift suspension point holds a file lock.
+public struct CaptureQueue: Sendable {
+  let directory: URL
+  public init(directory: URL) { self.directory = directory }
+
+  private func file(_ id: UUID) -> URL {
+    directory.appending(path: id.uuidString + ".plist")
+  }
+
+  func locked<T>(_ work: () throws -> T) throws -> T {
+    let fm = FileManager.default
+    if !fm.fileExists(atPath: directory.path) {
+      try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+    }
+    #if os(iOS)
+      var values = URLResourceValues()
+      values.isExcludedFromBackup = true
+      var url = directory
+      try url.setResourceValues(values)
+    #endif
+    let fd = open(directory.appending(path: ".lock").path, O_CREAT | O_RDWR | O_CLOEXEC, 0o600)
+    guard fd >= 0 else { throw CaptureFailure.storage }
+    defer { close(fd) }
+    guard flock(fd, LOCK_EX) == 0 else { throw CaptureFailure.storage }
+    return try work()
+  }
+
+  func read(_ id: UUID) throws -> QueueEntry {
+    let entry = try PropertyListDecoder().decode(QueueEntry.self, from: Data(contentsOf: file(id)))
+    guard entry.id == id else { throw CaptureFailure.storage }
+    return entry
+  }
+
+  func write(_ entry: QueueEntry) throws {
+    let encoder = PropertyListEncoder()
+    encoder.outputFormat = .binary
+    var options: Data.WritingOptions = .atomic
+    #if os(iOS)
+      options.insert(.completeFileProtection)
+    #endif
+    try encoder.encode(entry).write(to: file(entry.id), options: options)
+  }
+
+  public func enqueue(_ note: InboxNote) throws {
+    try locked {
+      try Task.checkCancellation()
+      guard !FileManager.default.fileExists(atPath: file(note.id).path) else {
+        throw CaptureFailure.storage
+      }
+      try write(
+        QueueEntry(
+          id: note.id, created: note.created, repository: note.repository, bytes: note.bytes))
+    }
+  }
+
+  /// A snapshot for scheduling and history. Never retain all note bodies in memory.
+  public func entries() throws -> [QueueEntry] {
+    guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
+    let urls = try FileManager.default.contentsOfDirectory(
+      at: directory, includingPropertiesForKeys: nil)
+    return urls.compactMap { url -> QueueEntry? in
+      guard url.pathExtension == "plist",
+        let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent)
+      else { return nil }
+      // An unreadable record must not strand unrelated captures. Leave it on disk.
+      guard var item = try? read(id) else { return nil }
+      item.bytes = nil
+      return item
+    }.sorted { $0.created > $1.created }
+  }
+
+  /// A crashed owner leaves a recoverable record. The lease exceeds one 30s request.
+  func claim(_ id: UUID, now: Date, scheduled: Bool = false) throws -> QueueEntry? {
+    try locked {
+      var entry = try read(id)
+      if scheduled && !entry.isDue(at: now) { return nil }
+      switch entry.state {
+      case .saved, .conflicted: return nil
+      case .uploading:
+        guard entry.isDue(at: now) else { return nil }
+        entry.uncertain = true
+      default: break
+      }
+      entry.owner = UUID()
+      entry.attempts += 1
+      entry.state = .uploading
+      entry.nextAttempt = now.addingTimeInterval(120)
+      try write(entry)
+      return entry
+    }
+  }
+
+  private func renew(_ claim: QueueEntry) throws {
+    try locked {
+      var current = try read(claim.id)
+      guard current.owner == claim.owner, !current.isDue(at: Date()) else {
+        throw CancellationError()
+      }
+      current.nextAttempt = Date().addingTimeInterval(120)
+      try write(current)
+    }
+  }
+
+  func finish(_ claim: QueueEntry, outcome: SaveOutcome) throws -> Bool {
+    try locked {
+      var current = try read(claim.id)
+      guard current.owner == claim.owner else { return false }
+      current.record(outcome, now: Date())
+      try write(current)
+      return true
+    }
+  }
+
+  public func deliver(
+    _ id: UUID, client: GitHubClient, scheduled: Bool = false,
+    credentials: @escaping @Sendable () async throws -> GitHubAccount?
+  ) async -> SaveOutcome {
+    do {
+      guard let entry = try claim(id, now: Date(), scheduled: scheduled) else {
+        return try result(id)
+      }
+      let outcome = await upload(entry, client: client, credentials: credentials)
+      guard try finish(entry, outcome: outcome) else { return try result(id) }
+      if case .saved = outcome { return outcome }
+      return try result(id)
+    } catch { return .unconfirmed }
+  }
+
+  private func result(_ id: UUID) throws -> SaveOutcome {
+    let entry = try read(id)
+    switch entry.state {
+    case .saved: return .saved(commit: nil)
+    case .conflicted: return .conflict
+    case .unconfirmed, .uploading: return .unconfirmed
+    case .queued: return .queued
+    case .paused, .failed: return .failed(entry.reason ?? .unavailable)
+    }
+  }
+
+  private func upload(
+    _ entry: QueueEntry, client: GitHubClient,
+    credentials: @escaping @Sendable () async throws -> GitHubAccount?
+  ) async -> SaveOutcome {
+    guard let bytes = entry.bytes else { return .failed(.storage) }
+    do {
+      guard let account = try await credentials() else { return .failed(.unconfigured) }
+      return await client.save(
+        InboxNote(entry: entry, bytes: bytes), using: account, recheck: entry.attempts > 1
+      ) {
+        guard let latest = try await credentials() else { throw CaptureFailure.unconfigured }
+        guard latest.repository == entry.repository else { throw CaptureFailure.destinationChanged }
+        guard latest.token == account.token else { throw CaptureFailure.authentication }
+        try renew(entry)
+      }
+    } catch { return .failed(.keychain) }
+  }
+}

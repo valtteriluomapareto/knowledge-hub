@@ -16,7 +16,7 @@ final class RepositorySetup {
   private let service: InboxService
   private var usingSavedToken = false
 
-  init(repository: Repository?, service: InboxService = InboxService()) {
+  init(repository: Repository?, service: InboxService = .shared) {
     self.repository = repository
     self.service = service
     page = repository == nil ? .token : .connected

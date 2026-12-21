@@ -257,3 +257,204 @@ extension InboxTests {
     }
   }
 }
+
+struct QueueTests {
+  let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+  var queue: CaptureQueue { CaptureQueue(directory: directory) }
+
+  @Test func offlineRestartRecoversExactDocumentAndKeepsOnlyReceipt() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    let stub = Stub([
+      (0, ""), (200, privateRepo), (404, ""), (200, privateRepo),
+      (
+        201,
+        """
+        {"content":{"path":"\(draft.path)"},"commit":{"sha":"\(sha)"}}
+        """
+      ),
+    ])
+    try queue.enqueue(draft)
+    let offline = await queue.deliver(draft.id, client: stub.client) { account }
+    #expect(offline == .queued)
+    let entry = try #require(try queue.entries().first)
+    #expect(entry.state == .queued)
+    #expect(entry.created == draft.created)
+    #expect(entry.nextAttempt != nil)
+    #expect(!entry.isDue(at: .distantPast))
+    #expect(entry.isDue(at: .distantFuture))
+    let result = await queue.deliver(entry.id, client: stub.client) { account }
+    #expect(result == .saved(commit: sha))
+    let receipt = try #require(try queue.entries().first)
+    #expect(receipt.state == .saved)
+    #expect(receipt.path == draft.path)
+    #expect(receipt.bytes == nil)
+    let requests = await stub.requests
+    #expect(requests.map(\.httpMethod) == ["GET", "GET", "GET", "GET", "PUT"])
+    let body = try #require(requests.last?.httpBody)
+    let fields = try JSONDecoder().decode([String: String].self, from: body)
+    #expect(fields["content"] == draft.bytes.base64EncodedString())
+    #expect(fields["sha"] == nil)
+  }
+
+  @Test func interruptedOwnerCannotRegressReceipt() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let start = Date(timeIntervalSince1970: 42)
+    let old = try #require(try queue.claim(draft.id, now: start))
+    #expect(try queue.claim(draft.id, now: start) == nil)
+    let stub = Stub([(200, privateRepo), (200, readback(draft))])
+    let result = await queue.deliver(draft.id, client: stub.client) { account }
+    #expect(result == .saved(commit: nil))
+    #expect(try !queue.finish(old, outcome: .unconfirmed))
+    #expect(try queue.entries().first?.state == .saved)
+    #expect(await stub.requests.count == 2)
+  }
+
+  @Test func singleWriterAndDisconnectDuringPreflight() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let (resume, release) = AsyncStream<Void>.makeStream()
+    let client = GitHubClient { request in
+      #expect(request.httpMethod == "GET")
+      signal.yield()
+      for await _ in resume { break }
+      return .init(status: 200, data: Data(privateRepo.utf8))
+    }
+    actor Credentials {
+      var value: GitHubAccount? = account
+      func disconnect() { value = nil }
+    }
+    let credentials = Credentials()
+    let first = Task { await queue.deliver(draft.id, client: client) { await credentials.value } }
+    for await _ in started { break }
+    let other = Stub([])
+    _ = await queue.deliver(draft.id, client: other.client) { account }
+    #expect(await other.requests.isEmpty)
+    await credentials.disconnect()
+    release.finish()
+    #expect(await first.value == .failed(.unconfigured))
+    #expect(try queue.entries().first?.state == .paused)
+  }
+
+  @Test func failedLocalCommitDoesNotQueue() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try Data().write(to: directory)
+    #expect(throws: (any Error).self) { try queue.enqueue(note()) }
+  }
+}
+
+extension QueueTests {
+  @Test func uncertainWriteStaysUnconfirmedUntilItsOriginalBytesAreFound() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    let stub = Stub([
+      (200, privateRepo), (0, ""), (0, ""), (0, ""), (200, privateRepo), (200, readback(draft)),
+    ])
+    try queue.enqueue(draft)
+    #expect(throws: CaptureFailure.storage) { try queue.enqueue(draft) }
+    for _ in 0..<2 {
+      let result = await queue.deliver(draft.id, client: stub.client) { account }
+      #expect(result == .unconfirmed)
+      #expect(try queue.read(draft.id).bytes == draft.bytes)
+    }
+    let recovered = await queue.deliver(draft.id, client: stub.client) { account }
+    #expect(recovered == .saved(commit: nil))
+    #expect(try queue.read(draft.id).bytes == nil)
+    #expect(await stub.requests.filter { $0.httpMethod == "PUT" }.count == 1)
+  }
+
+  @Test func lockAndRepositoryChangePauseWithoutSendingContent() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    let stub = Stub([(200, privateRepo), (200, readback(draft, bytes: Data("other".utf8)))])
+    try queue.enqueue(draft)
+    _ = await queue.deliver(draft.id, client: stub.client) { throw CaptureFailure.keychain }
+    #expect(try queue.read(draft.id).state == .paused)
+    _ = await queue.deliver(draft.id, client: stub.client) {
+      GitHubAccount(
+        repository: Repository(id: 99, fullName: "person/books", branch: "main"), token: "fixture")
+    }
+    #expect(try queue.read(draft.id).reason == .destinationChanged)
+    #expect(await stub.requests.isEmpty)
+    let conflict = await queue.deliver(draft.id, client: stub.client) { account }
+    #expect(conflict == .conflict)
+    #expect(try queue.read(draft.id).bytes == draft.bytes)
+    #expect(await stub.requests.allSatisfy { $0.httpMethod == "GET" })
+  }
+}
+
+extension QueueTests {
+  @Test func damagedRecordDoesNotStrandOtherNotes() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let damaged = directory.appending(path: UUID().uuidString + ".plist")
+    try Data("invalid".utf8).write(to: damaged)
+    let stub = Stub([
+      (200, privateRepo),
+      (
+        201,
+        """
+        {"content":{"path":"\(draft.path)"},"commit":{"sha":"\(sha)"}}
+        """
+      ),
+    ])
+    for entry in try queue.entries() {
+      _ = await queue.deliver(entry.id, client: stub.client) { account }
+    }
+    #expect(try queue.read(draft.id).state == .saved)
+    #expect(try Data(contentsOf: damaged) == Data("invalid".utf8))
+  }
+
+  @Test func ownerReplacedDuringCredentialReadCannotDispatch() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let stub = Stub([(200, privateRepo)])
+    actor Reads {
+      var count = 0
+      func next() -> Int {
+        count += 1
+        return count
+      }
+    }
+    let reads = Reads()
+    _ = await queue.deliver(draft.id, client: stub.client) {
+      if await reads.next() == 2 {
+        let winner = try #require(try queue.claim(draft.id, now: .distantFuture))
+        #expect(try queue.finish(winner, outcome: .saved(commit: nil)))
+      }
+      return account
+    }
+    #expect(await stub.requests.count == 1)
+    #expect(try queue.read(draft.id).state == .saved)
+  }
+}
+
+extension QueueTests {
+  @Test func branchRaceQueuesAnotherAttemptOnlyForMissingPath() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    let stub = Stub([
+      (200, privateRepo), (409, ""), (404, ""), (200, privateRepo), (404, ""), (200, privateRepo),
+      (
+        201,
+        """
+        {"content":{"path":"\(draft.path)"},"commit":{"sha":"\(sha)"}}
+        """
+      ),
+    ])
+    try queue.enqueue(draft)
+    let raced = await queue.deliver(draft.id, client: stub.client) { account }
+    #expect(raced == .queued)
+    var entry = try queue.read(draft.id)
+    entry.nextAttempt = .distantPast
+    try queue.write(entry)
+    let resumed = await queue.deliver(draft.id, client: stub.client, scheduled: true) { account }
+    #expect(resumed == .saved(commit: sha))
+  }
+}

@@ -11,11 +11,13 @@ struct CaptureEditorTests {
     let store = AccountKeychain(service: "test-\(UUID())")
     try await store.store(GitHubAccount(repository: repo, token: "fixture"))
     let source = try #require(URL(string: "https://example.org/bike"))
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
     let service = InboxService(
       keychain: store,
       client: GitHubClient { _ in
         throw URLError(.notConnectedToInternet)
-      })
+      }, queue: CaptureQueue(directory: folder))
     let editor = CaptureEditor(
       draft: Capture(text: source.absoluteString, sourceURL: source), service: service)
     await editor.refresh()
@@ -27,7 +29,7 @@ struct CaptureEditorTests {
     await editor.save()
     let original = try #require(editor.session.note)
     #expect(String(decoding: original.bytes, as: UTF8.self).contains(source.absoluteString))
-    #expect(editor.session.state == .finished(.failed(.offline)))
+    #expect(editor.session.state == .finished(.queued))
     let other = Repository(id: 2, fullName: "alex/books", branch: "other")
     try await store.store(GitHubAccount(repository: other, token: "fixture"))
     await editor.refresh()
@@ -118,5 +120,27 @@ extension CaptureEditorTests {
     #expect(setup.token.isEmpty)
     setup.editToken()
     #expect(!setup.revealed)
+  }
+}
+
+extension CaptureEditorTests {
+  @Test func unavailableContainerKeepsEditableDraft() async throws {
+    let store = AccountKeychain(service: "test-\(UUID())")
+    try await store.store(GitHubAccount(repository: repo, token: "fixture"))
+    let editor = CaptureEditor(
+      draft: Capture(text: "Draft", comment: "Keep"),
+      service: InboxService(
+        keychain: store,
+        client: GitHubClient { _ in
+          Issue.record("Storage must succeed before any network request")
+          throw CaptureFailure.offline
+        }, queue: nil))
+    await editor.refresh()
+    await editor.save()
+    #expect(editor.session.state == .ready)
+    #expect(editor.session.lastError == .storage)
+    #expect(editor.draft.markdown == "Draft\n\nKeep")
+    #expect(editor.canSave)
+    try await store.remove()
   }
 }

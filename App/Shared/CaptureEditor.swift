@@ -12,7 +12,7 @@ final class CaptureEditor {
   private(set) var readError = false
   private let service: InboxService
 
-  init(draft: Capture = Capture(), service: InboxService = InboxService()) {
+  init(draft: Capture = Capture(), service: InboxService = .shared) {
     original = draft
     self.draft = draft
     self.service = service
