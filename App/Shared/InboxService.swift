@@ -20,7 +20,7 @@ actor InboxService {
     .map { CaptureQueue(directory: $0.appending(path: "Captures", directoryHint: .isDirectory)) }
   }
 
-  private let queue: CaptureQueue?
+  nonisolated let queue: CaptureQueue?
   private let fromExtension: Bool
   private var uploads: [UUID: Task<SaveOutcome, Never>] = [:]
   private let keychain: AccountKeychain
@@ -140,8 +140,8 @@ actor InboxService {
   }
 
   /// A foreground activation may restore access. After that, honor bounded retry dates.
-  func resume(onActivation: Bool) async {
-    if onActivation { try? queue?.cleanAbandonedFiles() }
+  func resume(onActivation: Bool, keeping draft: StagedAttachment? = nil) async {
+    if onActivation { try? queue?.cleanAbandonedFiles(keeping: draft) }
     guard let items = try? entries() else { return }
     for item in items.reversed() {
       guard !Task.isCancelled else { return }

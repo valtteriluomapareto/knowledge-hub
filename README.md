@@ -1,32 +1,35 @@
 # Knowledge Hub
 
-Capture a web link, selected text, image or PDF from the iPhone share sheet, add a comment,
-and save it as a Markdown file in a private GitHub repository. You can also start
-a text capture in the app. **Copy Markdown** works offline for text and links.
+Save web links, selected text, images and PDFs as Markdown notes in a private GitHub
+repository. Start a capture in the app or use the iPhone share sheet.
 
-<img src="docs/images/new-capture.png" width="270" alt="Knowledge Hub editor with a sample note, comment and private repository destination">
+<img src="docs/images/first-use.png" width="240" alt="Knowledge Hub first use with a single Connect to GitHub button">
 
 ## Try it
 
 1. Open [App/KnowledgeHub.xcodeproj](App/KnowledgeHub.xcodeproj) in Xcode.
 2. Select the **KnowledgeHub** scheme and an iPhone simulator running iOS 18 or later.
-3. Enter a note and comment and tap **Copy Markdown** to try it without an account.
-4. To save notes, choose **Connect GitHub**. Paste a fine-grained token scoped to
-   your initialized private notes repository with **Contents** read and write.
-   Tap **Continue**, check the repository and branch, then tap **Connect**.
+3. Tap **Connect to GitHub**. Paste a fine-grained token scoped to your initialized
+   private notes repository with **Contents** read and write. Tap **Continue**,
+   check the repository and branch, then tap **Connect** and **Done**.
    The app and share extension use the same device-only Keychain item.
-5. In Safari tap **Share**, choose **Knowledge Hub** under **More** if needed, add
-   a comment and tap **Save to GitHub**. Each save creates a Markdown file in
-   `inbox/` on the default branch. The file retains the original shared URL even
-   if you edit the body. Copy Markdown copies the visible body and comment only.
+4. Type a note, paste a link or tap the paperclip to add a file. Add an optional
+   comment and tap **Save to GitHub**. Each save creates a Markdown file in
+   `inbox/` on the default branch.
+5. From another app tap **Share**, then **Knowledge Hub** (look under **More**
+   if needed). The GitHub note retains the original shared URL even if you
+   edit the body. If prompted to connect first, finish setup in Knowledge Hub
+   and share the item again.
 
 ## Photos and documents
 
-Share one JPEG, PNG, HEIC or PDF from Photos or Files. The maximum size is
+Select **Choose from Photos** or **Choose from Files** from the paperclip menu,
+or share from another app. Attach one JPEG, PNG, HEIC or PDF. Replacing or
+removing the attachment keeps your text and comment. The maximum size is
 10,000,000 bytes. Add a comment if you like. Knowledge Hub keeps the bytes
 supplied by the sharing app, including embedded metadata such as location.
-For files over 1,000,000 bytes, tap **Queue on iPhone** and open Knowledge Hub
-to finish uploading. This keeps large uploads out of the share extension.
+In the share sheet, for files over 1,000,000 bytes tap **Queue on iPhone** and open Knowledge Hub
+to finish uploading. In the app, use **Save to GitHub** for all sizes. This keeps large uploads out of the share extension.
 
 The file goes to `inbox/assets/<id>.<extension>`. Knowledge Hub reads it back
 and checks its contents before creating `inbox/<id>.md` with a relative link.
@@ -42,8 +45,7 @@ Knowledge Hub never deletes that file.
 Tap **Save to GitHub** before closing. Unsaved edits are temporary. **Queued** means
 the exact note and original private destination are stored on this device. **Saved**
 means GitHub confirmed the write or the file matched byte for byte. If local storage
-fails, keep the editor open and try again. For text and links you can also use
-**Copy Markdown**.
+fails, keep the editor open and try again. For text and links, **Copy Markdown** is available during save recovery only. It copies the visible body and comment, so copy the original URL separately if you edited it.
 
 Reopen Knowledge Hub while online and unlocked to resume. The app retries transient
 failures while active. Reconnecting alone doesn’t wake a closed app. After an

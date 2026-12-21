@@ -52,7 +52,8 @@ private struct ShareSheet: View {
   let close: () -> Void
 
   private var height: CGFloat {
-    switch editor?.session.state {
+    if editor?.needsSetup == true { return 455 }
+    return switch editor?.session.state {
     case nil: error == nil ? 180 : 400
     case .finished(.saved): 370
     case .finished: 580
@@ -74,7 +75,12 @@ private struct ShareSheet: View {
         if let error {
           ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-              Label("Can’t share this item", systemImage: "exclamationmark.circle").font(
+              Label(
+                error == .attachmentTooLarge
+                  ? "File too large"
+                  : error == .invalidAttachment ? "Unsupported file type" : "Can’t share this item",
+                systemImage: "exclamationmark.circle"
+              ).font(
                 .title2.bold())
               Text(error.message).foregroundStyle(Hub.muted)
               MainAction(title: "Done", action: close)

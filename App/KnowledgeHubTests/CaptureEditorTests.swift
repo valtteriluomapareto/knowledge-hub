@@ -30,6 +30,7 @@ struct CaptureEditorTests {
     let original = try #require(editor.session.note)
     #expect(String(decoding: original.bytes, as: UTF8.self).contains(source.absoluteString))
     #expect(editor.session.state == .finished(.queued))
+    #expect(!editor.offersCopy)
     let other = Repository(id: 2, fullName: "alex/books", branch: "other")
     try await store.store(GitHubAccount(repository: other, token: "fixture"))
     await editor.refresh()
@@ -38,6 +39,7 @@ struct CaptureEditorTests {
     #expect(editor.draft.markdown == "Edited body\n\nFor later")
     await editor.session.retry()
     #expect(editor.session.state == .finished(.failed(.destinationChanged)))
+    #expect(editor.offersCopy)
     #expect(editor.session.note?.path == original.path)
     editor.startOver()
     #expect(editor.session.state == .ready)
@@ -139,8 +141,75 @@ extension CaptureEditorTests {
     await editor.save()
     #expect(editor.session.state == .ready)
     #expect(editor.session.lastError == .storage)
+    #expect(editor.offersCopy)
     #expect(editor.draft.markdown == "Draft\n\nKeep")
     #expect(editor.canSave)
     try await store.remove()
+  }
+}
+
+extension CaptureEditorTests {
+  @Test func firstUseAndDisconnectedHistoryAreDistinct() async throws {
+    let store = AccountKeychain(service: "test-\(UUID())")
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let queue = CaptureQueue(directory: folder)
+    let service = InboxService(keychain: store, queue: queue)
+    let editor = CaptureEditor(service: service)
+    #expect(!editor.loaded)
+    await editor.refresh()
+    #expect(editor.needsSetup)
+    #expect(!editor.hasHistory)
+    #expect(!editor.offersCopy)
+    try queue.enqueue(InboxNote(capture: Capture(text: "Example"), repository: repo))
+    let reopened = CaptureEditor(service: service)
+    await reopened.refresh()
+    #expect(reopened.needsSetup && reopened.hasHistory)
+    try await store.store(GitHubAccount(repository: repo, token: "fixture"))
+    await reopened.refresh()
+    #expect(!reopened.needsSetup)
+    reopened.draft.text = "Draft"
+    try await store.remove()
+    await reopened.refresh()
+    #expect(!reopened.needsSetup)
+    #expect(reopened.draft.text == "Draft")
+    #expect(!reopened.canSave)
+  }
+
+  @Test func pickingAndRemovingKeepsTextAndIgnoresLateResults() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let file = folder.appending(path: "pixel.png")
+    let bytes = try #require(
+      Data(
+        base64Encoded:
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+      ))
+    try bytes.write(to: file)
+    let queue = CaptureQueue(directory: folder)
+    let store = AccountKeychain(service: "test-\(UUID())")
+    try await store.store(GitHubAccount(repository: repo, token: "fixture"))
+    let editor = CaptureEditor(service: InboxService(keychain: store, queue: queue))
+    await editor.refresh()
+    try await store.remove()
+    editor.draft.text = "Body"
+    editor.draft.comment = "Comment"
+    let previous = editor.beginPicking()
+    let current = editor.beginPicking()
+    let attachment = try await AttachmentPicker.stage(file, queue: queue)
+    editor.finishPicking(current, attachment: attachment)
+    #expect(editor.draft.attachment === attachment)
+    #expect(editor.draft.markdown == "Body\n\nComment")
+    let replacement = editor.beginPicking()
+    #expect(!editor.canSave)
+    editor.finishPicking(replacement, attachment: nil)
+    #expect(editor.canSave)
+    #expect(editor.draft.attachment === attachment)
+    editor.removeAttachment()
+    editor.finishPicking(replacement, attachment: attachment)
+    editor.finishPicking(previous, attachment: attachment)
+    #expect(editor.draft.attachment == nil)
+    #expect(editor.draft.markdown == "Body\n\nComment")
   }
 }

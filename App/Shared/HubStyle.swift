@@ -48,20 +48,26 @@ struct HubPage<Content: View>: View {
 struct Brand: View {
   var body: some View {
     HStack(spacing: 6) {
-      ZStack {
-        Path { path in
-          path.move(to: CGPoint(x: 7, y: 19))
-          path.addLine(to: CGPoint(x: 7, y: 23))
-          path.addQuadCurve(to: CGPoint(x: 11, y: 27), control: CGPoint(x: 7, y: 27))
-          path.addLine(to: CGPoint(x: 25, y: 27))
-          path.addQuadCurve(to: CGPoint(x: 29, y: 23), control: CGPoint(x: 29, y: 27))
-          path.addLine(to: CGPoint(x: 29, y: 19))
-        }.stroke(style: StrokeStyle(lineWidth: 3.3, lineCap: .round))
-        Image(systemName: "link").font(.system(size: 17, weight: .bold))
-          .foregroundStyle(Hub.orange).offset(y: -5)
-      }.frame(width: 36, height: 36).accessibilityHidden(true)
+      BrandMark()
       Text("Knowledge Hub").font(.headline.bold())
     }
+  }
+}
+
+struct BrandMark: View {
+  var body: some View {
+    ZStack {
+      Path { path in
+        path.move(to: CGPoint(x: 7, y: 19))
+        path.addLine(to: CGPoint(x: 7, y: 23))
+        path.addQuadCurve(to: CGPoint(x: 11, y: 27), control: CGPoint(x: 7, y: 27))
+        path.addLine(to: CGPoint(x: 25, y: 27))
+        path.addQuadCurve(to: CGPoint(x: 29, y: 23), control: CGPoint(x: 29, y: 27))
+        path.addLine(to: CGPoint(x: 29, y: 19))
+      }.stroke(style: StrokeStyle(lineWidth: 3.3, lineCap: .round))
+      Image(systemName: "link").font(.system(size: 17, weight: .bold))
+        .foregroundStyle(Hub.orange).offset(y: -5)
+    }.frame(width: 36, height: 36).accessibilityHidden(true)
   }
 }
 
@@ -79,6 +85,7 @@ struct RoundButton: View {
 }
 
 struct MainAction: View {
+  @Environment(\.isEnabled) private var enabled
   let title: String
   var icon: String?
   var busy = false
@@ -94,12 +101,18 @@ struct MainAction: View {
         }
         Text(title).font(.headline)
       }
-      .foregroundStyle(Color(uiColor: .systemBackground))
+      .foregroundStyle(enabled || busy ? Color(uiColor: .systemBackground) : Hub.muted)
       .padding(.horizontal, 16).padding(.vertical, 12)
       .frame(maxWidth: .infinity, minHeight: 56)
-      .background(Hub.ink, in: Capsule())
+      .background(enabled || busy ? Hub.ink : Hub.panel, in: Capsule())
 
-    }.disabled(busy)
+    }.buttonStyle(PrimaryStyle()).disabled(busy)
+  }
+
+  private struct PrimaryStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+      configuration.label.opacity(configuration.isPressed ? 0.75 : 1)
+    }
   }
 }
 

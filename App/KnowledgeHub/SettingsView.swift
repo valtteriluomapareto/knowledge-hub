@@ -207,7 +207,7 @@ struct SettingsView: View {
     heading("GitHub")
     Label("Private repository connected", systemImage: "checkmark")
       .foregroundStyle(Hub.success).font(.callout.weight(.medium)).padding(.top, 12)
-    Divider().padding(.top, 32)
+    Divider().padding(.top, setup.verified != nil || setup.error != nil ? 16 : 32)
     row("Repository", "lock", value: repo.displayName)
     Divider()
     row("Branch", "arrow.triangle.branch", value: repo.branch)
@@ -220,13 +220,24 @@ struct SettingsView: View {
       row(setup.checking ? "Checking…" : "Check connection", "checkmark.shield")
     }
     .disabled(setup.checking)
-    if let verified = setup.verified {
-      Text(
-        verbatim:
-          "Private repository verified · ID \(verified.id) · \(verified.fullName) · \(verified.branch)"
-      )
-      .font(.subheadline.weight(.medium)).foregroundStyle(Hub.success)
-      caption("Write access unverified. Only a real save tests write access.")
+    if let verified = setup.verified, setup.error == nil {
+      VStack(alignment: .leading, spacing: 5) {
+        Label("Private repository verified", systemImage: "checkmark.circle")
+          .font(.callout.weight(.semibold)).foregroundStyle(Hub.success)
+        Text(verbatim: "ID \(verified.id) · \(verified.fullName) · \(verified.branch)")
+        Text("Write access is unverified until you save a note.").foregroundStyle(Hub.muted)
+      }.font(.footnote).padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Hub.success.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
+    } else if let error = setup.error {
+      VStack(alignment: .leading, spacing: 5) {
+        Label(
+          error == .offline ? "Can’t reach GitHub" : "Connection issue",
+          systemImage: "exclamationmark.circle"
+        )
+        .font(.callout.weight(.semibold)).foregroundStyle(Hub.warning)
+        Text(error.message).font(.subheadline)
+      }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Hub.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
     }
     Button {
       lookup?.cancel()
@@ -248,7 +259,6 @@ struct SettingsView: View {
       confirmDisconnect = true
     }
     .font(.headline).foregroundStyle(Hub.warning).frame(minHeight: 48).padding(.top, 16)
-    if let error = setup.error { caption(error.message) }
     Spacer(minLength: 24)
     MainAction(title: "Done", busy: setup.committing) { dismiss() }
   }
