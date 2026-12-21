@@ -101,12 +101,18 @@ struct MainAction: View {
         }
         Text(title).font(.headline)
       }
-      .foregroundStyle(Color(uiColor: .systemBackground))
+      .foregroundStyle(enabled || busy ? Color(uiColor: .systemBackground) : Hub.muted)
       .padding(.horizontal, 16).padding(.vertical, 12)
       .frame(maxWidth: .infinity, minHeight: 56)
-      .background(Hub.ink, in: Capsule())
+      .background(enabled || busy ? Hub.ink : Hub.panel, in: Capsule())
 
-    }.disabled(busy).opacity(enabled && !busy ? 1 : busy ? 0.8 : 0.32)
+    }.buttonStyle(PrimaryStyle()).disabled(busy)
+  }
+
+  private struct PrimaryStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+      configuration.label.opacity(configuration.isPressed ? 0.75 : 1)
+    }
   }
 }
 
