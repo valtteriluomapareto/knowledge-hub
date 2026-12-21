@@ -20,9 +20,26 @@ a capture in the app. **Copy Markdown** works without a GitHub connection.
    `inbox/` on the default branch. The file retains the original shared URL even
    if you edit the body. Copy Markdown copies the visible body and comment only.
 
-**Drafts are temporary.** If the result is uncertain, keep the editor open and use
-**Check and retry** to check the same file before attempting another upload. Copy
-the text and note the file path before closing. Starting over creates a new file.
+## Offline saves
+
+Tap **Save to GitHub** before closing. Unsaved edits are temporary. **Queued** means
+the exact note and original private destination are stored on this device. **Saved**
+means GitHub confirmed the write or the file matched byte for byte. If local storage
+fails, keep the editor open and use **Copy Markdown** or try again.
+
+Reopen Knowledge Hub while online and unlocked to resume. The app retries transient
+failures while active. Reconnecting alone doesn’t wake a closed app. After an
+interruption it may take two minutes for an abandoned upload to become eligible.
+**Check and retry** checks the original path before writing and never overwrites a
+different file. Switching repositories won’t redirect pending notes. Restore the
+original destination to resume them. Disconnecting removes the credential and
+keeps pending work. A request already in flight may still reach GitHub.
+
+The app and extension share protected, backup-excluded App Group storage. Tokens
+stay in the device-only Keychain. Confirmed notes leave a local receipt containing
+the ID, time and destination without the note body. Deleting the app can remove
+pending captures.
+
 Settings lets you change the repository, replace the token, or disconnect locally.
 See [GitHub capture integration](CONTRIBUTING.md#github-capture-integration) for
 signing, permissions and device checks.

@@ -164,13 +164,17 @@ public struct GitHubClient: Sendable {
     case 403: .accessDenied
     case 404: .unavailable
     case 429: .rateLimited
+    case 408, 500..<600: .unavailable
     case 300..<400: .unsafeDestination
     default: .rejected
     }
   }
 
   /// A retry must check the same file before attempting a second create.
-  public func save(_ note: InboxNote, using account: GitHubAccount, recheck: Bool = false) async
+  public func save(
+    _ note: InboxNote, using account: GitHubAccount, recheck: Bool = false,
+    beforeWrite: @Sendable () async throws -> Void = {}
+  ) async
     -> SaveOutcome
   {
     let repo = note.repository
@@ -199,6 +203,7 @@ public struct GitHubClient: Sendable {
         "branch": repo.branch, "message": "Save inbox note",
         "content": note.bytes.base64EncodedString(),
       ])
+      try await beforeWrite()
       try Task.checkCancellation()
       return await create(put, note: note, token: account.token)
     } catch let error as CaptureFailure { return .failed(error) } catch {
@@ -224,7 +229,7 @@ public struct GitHubClient: Sendable {
         return .saved(commit: receipt.commit.sha)
       }
       if status == 409 || status == 422 {
-        rejection = .rejected
+        rejection = status == 409 ? .unavailable : .rejected
       } else if (300..<500).contains(status) && status != 408 {
         return .failed(Self.failure(for: status))
       }

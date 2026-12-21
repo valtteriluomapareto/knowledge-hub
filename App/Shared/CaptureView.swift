@@ -28,6 +28,7 @@ struct CaptureView: View {
       switch editor.session.state {
       case .ready, .saving: compose
       case .finished(.saved): success
+      case .finished(.queued): queued
       case .finished(let outcome): recovery(outcome)
       }
     }
@@ -37,11 +38,15 @@ struct CaptureView: View {
       Button("Cancel", role: .cancel) {}
       Button(sharing ? "Close" : "Start over", role: .destructive) { finish() }
     } message: {
-      if editor.session.note == nil {
+      if saving {
+        Text(
+          "The save may still finish. If the note was queued, it will resume when you open Knowledge Hub."
+        )
+      } else if editor.session.note == nil {
         Text("Your changes will be lost. Copy the note before closing to keep it.")
       } else {
         Text(
-          "This draft and its retry information will be lost. A pending save may already be in GitHub."
+          "This capture stays on the device. A pending save may already be in GitHub."
         )
       }
     }
@@ -55,7 +60,7 @@ struct CaptureView: View {
   private func leave() {
     switch editor.session.state {
     case .ready where !editor.edited: finish()
-    case .finished(.saved): finish()
+    case .finished(.saved), .finished(.queued): finish()
     default: confirmLeave = true
     }
   }
@@ -176,6 +181,23 @@ struct CaptureView: View {
     }.disabled(editor.draft.markdown.isEmpty)
   }
 
+  private var queued: some View {
+    VStack(spacing: 16) {
+      Spacer(minLength: 24)
+      Image(systemName: "tray.and.arrow.down").font(.largeTitle).foregroundStyle(Hub.orange)
+      Text("Queued on this iPhone").font(.title2.bold()).accessibilityAddTraits(.isHeader)
+      Text(
+        "Your capture is on this device. Open Knowledge Hub when you’re online to finish saving to GitHub."
+      )
+      .foregroundStyle(Hub.muted)
+      if let repo = editor.destination { RepositoryLabel(repository: repo) }
+      Spacer(minLength: 16)
+      MainAction(title: sharing ? "Done" : "New capture", action: finish)
+      Button("Try again") { operation = Task { await editor.session.retry() } }.frame(minHeight: 44)
+      copyButton
+    }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+  }
+
   @ViewBuilder private var success: some View {
     Spacer(minLength: 28)
     VStack(spacing: 14) {
@@ -247,8 +269,8 @@ struct CaptureView: View {
     }
     Text(
       uncertain
-        ? "Retry checks the same file first. Copy your note before closing if you’re still offline."
-        : "This draft is temporary. Copy it before closing."
+        ? "Your capture stays on this device. Retry checks the same file first."
+        : "Your capture stays on this device. Check the original destination before trying again."
     )
     .font(.subheadline).foregroundStyle(Hub.muted).padding(.top, 8)
     if uncertain, let error = editor.session.lastError {
@@ -256,7 +278,7 @@ struct CaptureView: View {
     }
     Spacer(minLength: 20)
     if !sharing {
-      Button("Start over", action: leave).frame(maxWidth: .infinity, minHeight: 48)
+      Button("New capture", action: leave).frame(maxWidth: .infinity, minHeight: 48)
     }
     if !conflict {
       MainAction(title: uncertain ? "Check and retry" : "Try again", icon: "arrow.clockwise") {

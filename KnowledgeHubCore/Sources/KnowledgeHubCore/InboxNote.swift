@@ -26,8 +26,8 @@ public struct GitHubAccount: Codable, Sendable, CustomStringConvertible,
   }
 }
 
-public enum CaptureFailure: Error, Equatable, Sendable {
-  case invalidCapture, tooLarge, invalidSettings, unconfigured, keychain
+public enum CaptureFailure: String, Codable, Error, Equatable, Sendable {
+  case storage, invalidCapture, tooLarge, invalidSettings, unconfigured, keychain
   case authentication, accessDenied, unavailable, unsafeDestination, destinationChanged
   case offline, rateLimited, rejected
 }
@@ -35,6 +35,7 @@ public enum CaptureFailure: Error, Equatable, Sendable {
 public enum SaveOutcome: Equatable, Sendable {
   /// Read-back confirmation proves the file exists but does not give the creating commit.
   case saved(commit: String?)
+  case queued
   case failed(CaptureFailure)
   case conflict
   case unconfirmed
@@ -42,6 +43,15 @@ public enum SaveOutcome: Equatable, Sendable {
 
 /// Freeze all inputs to a single create operation, including the path used for recovery.
 public struct InboxNote: Sendable {
+  public let id: UUID
+  public let created: Date
+  init(entry: QueueEntry, bytes: Data) {
+    id = entry.id
+    created = entry.created
+    repository = entry.repository
+    path = entry.path
+    self.bytes = bytes
+  }
   public let repository: Repository
   public let path: String
   public let bytes: Data
@@ -53,6 +63,8 @@ public struct InboxNote: Sendable {
       throw CaptureFailure.invalidCapture
     }
     self.repository = repository
+    self.id = id
+    self.created = created
     let identifier = id.uuidString.lowercased()
     path = "inbox/\(identifier).md"
     var lines = [

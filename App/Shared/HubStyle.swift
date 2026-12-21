@@ -131,6 +131,7 @@ struct RepositoryLabel: View {
 extension CaptureFailure {
   var message: String {
     switch self {
+    case .storage: "Couldn’t keep a local copy. Check device storage or copy your note."
     case .invalidCapture: "Add a link or text before saving."
     case .tooLarge: "This note is too large. Shorten it to less than 1 MB."
     case .invalidSettings, .authentication: "Check that the token is complete and hasn’t expired."

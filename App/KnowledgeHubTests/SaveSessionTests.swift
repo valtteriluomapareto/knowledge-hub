@@ -1,5 +1,5 @@
 import Foundation
-import KnowledgeHubCore
+@testable import KnowledgeHubCore
 import Testing
 @testable import KnowledgeHub
 
@@ -78,5 +78,52 @@ extension SaveSessionTests {
     #expect(session.state == .finished(.saved(commit: nil)))
     #expect(notes.count == 3)
     #expect(Set(notes.map(\.bytes)).count == 1)
+  }
+}
+
+extension SaveSessionTests {
+  @Test func cancelledBeforePersistenceCanEnqueueAgain() async {
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let (events, release) = AsyncStream<Void>.makeStream()
+    var submissions = 0
+    let session = SaveSession { _, recheck in
+      #expect(!recheck)
+      submissions += 1
+      if submissions == 1 {
+        signal.yield()
+        for await _ in events { break }
+        return .failed(.storage)
+      }
+      return .queued
+    }
+    let task = Task { await session.save(Capture(text: "first"), to: repo) }
+    for await _ in started { break }
+    session.cancel()
+    release.finish()
+    await task.value
+    #expect(session.state == .ready)
+    #expect(session.note == nil)
+    await session.save(Capture(text: "edited"), to: repo)
+    #expect(session.state == .finished(.queued))
+  }
+}
+
+extension SaveSessionTests {
+  @Test func pauseAfterUncertainWriteKeepsOriginalWarning() async throws {
+    let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let queue = CaptureQueue(directory: directory)
+    let session = SaveSession { note, _ in
+      do { try queue.enqueue(note) } catch { return .failed(.storage) }
+      return .unconfirmed
+    }
+    await session.save(Capture(text: "lost reply"), to: repo)
+    let id = try #require(session.note?.id)
+    let interrupted = try #require(try queue.claim(id, now: .distantPast))
+    #expect(try queue.finish(interrupted, outcome: .unconfirmed))
+    _ = await queue.deliver(id, client: GitHubClient { _ in throw CaptureFailure.offline }) { nil }
+    session.reconcile(try queue.read(id))
+    #expect(session.state == .finished(.unconfirmed))
+    #expect(session.lastError == .unconfigured)
   }
 }
