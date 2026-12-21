@@ -40,4 +40,9 @@ xcodebuild "${project[@]}" -configuration Release -destination 'generic/platform
 app=build/DerivedData/Build/Products/Release-iphoneos/KnowledgeHub.app
 test -s "$app/PlugIns/KnowledgeHubShare.appex/KnowledgeHubShare"
 test -s "$app/Assets.car"
+if ! encryption=$(plutil -extract ITSAppUsesNonExemptEncryption raw -expect bool -o - "$app/Info.plist") ||
+  [[ "$encryption" != false ]]; then
+  echo "Expected Boolean false for ITSAppUsesNonExemptEncryption in the Release app." >&2
+  exit 1
+fi
 echo "Unsigned Release app built with assets and embedded extension."
