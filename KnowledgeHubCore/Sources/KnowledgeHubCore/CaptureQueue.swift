@@ -216,3 +216,17 @@ public struct CaptureQueue: Sendable {
     } catch { return .failed(.keychain) }
   }
 }
+
+extension CaptureQueue {
+  /// Only forget receipts visible when the user chose Clear. Pending work may finish meanwhile.
+  public func clearCompleted(ids: [UUID]) throws {
+    for id in ids {
+      try locked {
+        guard FileManager.default.fileExists(atPath: file(id).path),
+          try read(id).state == .saved
+        else { return }
+        try FileManager.default.removeItem(at: file(id))
+      }
+    }
+  }
+}

@@ -44,6 +44,20 @@ Settings lets you change the repository, replace the token, or disconnect locall
 See [GitHub capture integration](CONTRIBUTING.md#github-capture-integration) for
 signing, permissions and device checks.
 
+## History and recovery
+
+Tap the clock on **New capture** to see captures from both the app and share
+extension, newest first. Each row keeps the original time, repository, branch and
+path. **Retry** and **Check and retry** can upload a missing file. A file with
+different contents stays untouched. **Clear completed history** forgets only
+local saved receipts. It never removes pending work or GitHub files.
+
+In Settings, **Check connection** reads repository metadata and checks the
+repository ID, private visibility and default branch. It does not write a file
+or establish write access.
+
+<img src="docs/images/history.png" width="270" alt="Queued, unconfirmed and saved entries with their original repository and path">
+
 ## Project layout
 
 | Location | Responsibility |

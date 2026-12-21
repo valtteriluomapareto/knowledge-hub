@@ -128,6 +128,7 @@ struct SettingsView: View {
   private var differentToken: some View {
     Button {
       setup.token = ""
+      lookup?.cancel()
       setup.editToken()
     } label: {
       HStack(spacing: 7) {
@@ -214,11 +215,27 @@ struct SettingsView: View {
     row("Folder", "folder", value: "inbox/")
     Divider().padding(.bottom, 13)
     Button {
+      lookup = Task { await setup.checkConnection() }
+    } label: {
+      row(setup.checking ? "Checking…" : "Check connection", "checkmark.shield")
+    }
+    .disabled(setup.checking)
+    if let verified = setup.verified {
+      Text(
+        verbatim:
+          "Private repository verified · ID \(verified.id) · \(verified.fullName) · \(verified.branch)"
+      )
+      .font(.subheadline.weight(.medium)).foregroundStyle(Hub.success)
+      caption("Write access unverified. Only a real save tests write access.")
+    }
+    Button {
+      lookup?.cancel()
       discover(saved: true)
     } label: {
       row("Change repository", "folder")
     }
     Button {
+      lookup?.cancel()
       setup.editToken()
     } label: {
       row("Update token", "key")
@@ -226,8 +243,11 @@ struct SettingsView: View {
     caption(
       "The app and share extension use the same token. Disconnecting removes it from this iPhone and leaves your notes in GitHub."
     )
-    Button("Disconnect repository") { confirmDisconnect = true }
-      .font(.headline).foregroundStyle(Hub.warning).frame(minHeight: 48).padding(.top, 16)
+    Button("Disconnect repository") {
+      lookup?.cancel()
+      confirmDisconnect = true
+    }
+    .font(.headline).foregroundStyle(Hub.warning).frame(minHeight: 48).padding(.top, 16)
     if let error = setup.error { caption(error.message) }
     Spacer(minLength: 24)
     MainAction(title: "Done", busy: setup.committing) { dismiss() }

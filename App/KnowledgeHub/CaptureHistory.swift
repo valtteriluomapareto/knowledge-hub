@@ -1,0 +1,47 @@
+import Foundation
+import KnowledgeHubCore
+import Observation
+
+@MainActor @Observable
+final class CaptureHistory {
+  private let service: InboxService
+  private(set) var items: [QueueEntry] = []
+  private(set) var retrying: Set<UUID> = []
+  private(set) var failed = false
+  private(set) var clearing = false
+  private(set) var loaded = false
+
+  init(service: InboxService = .shared) { self.service = service }
+
+  func reload(_ session: SaveSession) async {
+    defer { loaded = true }
+    do {
+      items = try await service.entries()
+      if let current = items.first(where: { $0.id == session.note?.id }) {
+        session.reconcile(current)
+      }
+      failed = false
+    } catch { failed = true }
+  }
+
+  func retry(_ id: UUID, session: SaveSession) async {
+    guard retrying.insert(id).inserted else { return }
+    defer { retrying.remove(id) }
+    _ = await service.deliver(id)
+    await reload(session)
+  }
+
+  func clear(_ session: SaveSession) async {
+    guard !clearing else { return }
+    clearing = true
+    defer { clearing = false }
+    let receipts = items.filter { $0.state == .saved }
+    if let current = receipts.first(where: { $0.id == session.note?.id }) {
+      session.reconcile(current)
+    }
+    do {
+      try await service.clearCompleted(receipts.map(\.id))
+      await reload(session)
+    } catch { failed = true }
+  }
+}
