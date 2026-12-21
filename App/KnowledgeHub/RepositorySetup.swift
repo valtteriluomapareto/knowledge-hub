@@ -11,6 +11,25 @@ final class RepositorySetup {
   private(set) var error: CaptureFailure?
   private(set) var committing = false
   var selection: Repository?
+  private(set) var verified: Repository?
+  private(set) var checking = false
+
+  func checkConnection() async {
+    guard page == .connected, let repository, !checking, !committing else { return }
+    checking = true
+    defer { checking = false }
+    verified = nil
+    error = nil
+    do {
+      let result = try await service.checkConnection(repository)
+      guard self.repository == result, page == .connected, !Task.isCancelled else { return }
+      verified = result
+    } catch {
+      guard self.repository == repository, page == .connected, !Task.isCancelled else { return }
+      self.error = error as? CaptureFailure ?? .unavailable
+    }
+  }
+
   var token = ""
   var revealed = false
   private let service: InboxService
@@ -23,6 +42,7 @@ final class RepositorySetup {
   }
 
   func editToken() {
+    verified = nil
     revealed = false
     choices = nil
     selection = nil
@@ -42,6 +62,7 @@ final class RepositorySetup {
 
   func discover(useSaved: Bool = false) async {
     guard !committing, page != .loading, !Task.isCancelled else { return }
+    verified = nil
     if page == .connected || page == .token { usingSavedToken = useSaved }
     revealed = false
     page = .loading

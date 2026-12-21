@@ -4,6 +4,7 @@ import SwiftUI
 struct CaptureView: View {
   @Bindable var editor: CaptureEditor
   var settings: (() -> Void)?
+  var history: (() -> Void)?
   var close: (() -> Void)?
   @State private var copied = false
   @State private var confirmLeave = false
@@ -22,6 +23,10 @@ struct CaptureView: View {
         if close != nil {
           RoundButton(title: "Close", icon: "xmark", action: leave)
         } else if let settings {
+          if let history {
+            RoundButton(title: "History", icon: "clock.arrow.circlepath", action: history).disabled(
+              saving)
+          }
           RoundButton(title: "Settings", icon: "gearshape", action: settings).disabled(saving)
         }
       }.padding(.vertical, 8)

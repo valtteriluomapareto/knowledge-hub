@@ -1,0 +1,155 @@
+import KnowledgeHubCore
+import SwiftUI
+
+struct HistoryView: View {
+  let session: SaveSession
+  @State private var history = CaptureHistory()
+  @State private var confirmClear = false
+  @Environment(\.dismiss) private var dismiss
+  @Environment(\.scenePhase) private var phase
+
+  var body: some View {
+    HubPage {
+      HStack {
+        Text("History").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+        Spacer()
+        RoundButton(title: "Close history", icon: "xmark") { dismiss() }
+      }.padding(.vertical, 16)
+      if history.failed {
+        Label(
+          "Couldn’t update history. Unlock this device and try again.",
+          systemImage: "exclamationmark.circle"
+        )
+        .foregroundStyle(Hub.warning).padding(.bottom)
+      }
+      if !history.loaded {
+        ProgressView().frame(maxWidth: .infinity)
+      } else if history.items.isEmpty && !history.failed {
+        Spacer()
+        ContentUnavailableView(
+          "No captures yet", systemImage: "tray",
+          description: Text("Notes saved or queued on this iPhone will appear here."))
+        Spacer()
+      } else {
+        LazyVStack(alignment: .leading, spacing: 14) {
+          ForEach(history.items) { item in
+            HistoryRow(item: item, busy: history.retrying.contains(item.id)) {
+              Task { await history.retry(item.id, session: session) }
+            }
+          }
+        }
+        if history.items.contains(where: { $0.state == .saved }) {
+          Button("Clear completed history") { confirmClear = true }
+            .disabled(history.clearing)
+            .font(.callout.weight(.medium)).frame(maxWidth: .infinity, minHeight: 52).padding(
+              .vertical, 12)
+        }
+      }
+    }
+    .confirmationDialog(
+      "Clear completed history?", isPresented: $confirmClear, titleVisibility: .visible
+    ) {
+      Button("Clear completed history", role: .destructive) {
+        Task { await history.clear(session) }
+      }
+    } message: {
+      Text(
+        "Only saved entries on this iPhone will be removed. Pending captures and files in GitHub will stay where they are."
+      )
+    }
+    .task(id: phase) {
+      guard phase == .active else { return }
+      while !Task.isCancelled {
+        await history.reload(session)
+        do { try await Task.sleep(for: .seconds(3)) } catch { return }
+      }
+    }
+  }
+}
+
+struct HistoryRow: View {
+  let item: QueueEntry
+  let busy: Bool
+  let retry: () -> Void
+
+  private var status: (String, String, Color) {
+    switch item.state {
+    case .queued: ("Queued", "tray.and.arrow.down", Hub.ink)
+    case .uploading: ("Uploading", "arrow.up.circle", Hub.ink)
+    case .saved: ("Saved", "checkmark.circle.fill", Hub.success)
+    case .paused: ("Paused", "pause.circle", Hub.warning)
+    case .failed: ("Failed", "exclamationmark.circle", Hub.warning)
+    case .conflicted: ("File conflict", "exclamationmark.triangle", Hub.warning)
+    case .unconfirmed: ("Unconfirmed", "questionmark.circle", Hub.warning)
+    }
+  }
+
+  private var guidance: String? {
+    switch item.state {
+    case .queued: return "Keep the app open while online to resume."
+    case .uploading: return "An interrupted upload can take up to two minutes to resume."
+    case .saved: return nil
+    case .conflicted:
+      return "A different file exists. Check the original path in GitHub. Nothing was overwritten."
+    case .unconfirmed: return "Check the original path and upload if missing."
+    case .paused, .failed: return item.reason?.message
+    }
+  }
+
+  var body: some View {
+    VStack(alignment: .leading, spacing: 9) {
+      ViewThatFits(in: .horizontal) {
+        HStack {
+          badge.fixedSize()
+          Spacer()
+          date.fixedSize()
+        }
+        VStack(alignment: .leading, spacing: 6) {
+          badge
+          date
+        }
+      }
+      Text(verbatim: item.repository.displayName).font(.headline)
+      Label {
+        Text(verbatim: item.repository.branch)
+      } icon: {
+        Image(systemName: "arrow.triangle.branch")
+      }
+      .font(.subheadline)
+      Text(verbatim: item.path).font(.footnote.monospaced()).textSelection(.enabled)
+        .foregroundStyle(Hub.muted)
+      if let reason = item.reason, item.state == .queued || item.state == .unconfirmed {
+        Text(reason.message).font(.subheadline).foregroundStyle(Hub.warning)
+      }
+      if let guidance {
+        Text(guidance).font(.subheadline).foregroundStyle(Hub.muted)
+      }
+      if item.uncertain && (item.state == .paused || item.state == .failed) {
+        Text("Save unconfirmed. Checking may upload a missing file.").font(
+          .subheadline.weight(.medium))
+      }
+      if [.queued, .unconfirmed, .failed, .paused].contains(item.state) {
+        Button(action: retry) {
+          HStack {
+            if busy { ProgressView() }
+            Label(
+              busy ? "Checking…" : item.uncertain ? "Check and retry" : "Retry",
+              systemImage: "arrow.clockwise")
+          }.font(.callout.bold()).frame(minHeight: 44)
+        }.disabled(busy)
+      }
+    }
+    .fixedSize(horizontal: false, vertical: true)
+    .frame(maxWidth: .infinity, alignment: .leading).padding(16)
+    .background(Hub.panel, in: RoundedRectangle(cornerRadius: 18))
+    .accessibilityElement(children: .contain)
+  }
+
+  private var badge: some View {
+    Label(status.0, systemImage: status.1).font(.subheadline.bold()).foregroundStyle(status.2)
+  }
+  private var date: some View {
+    Text(item.created, format: .dateTime.year().month(.abbreviated).day().hour().minute())
+      .font(.footnote).foregroundStyle(Hub.muted)
+  }
+}

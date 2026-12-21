@@ -130,3 +130,111 @@ extension RepositorySetupTests {
     #expect(try await store.read() == nil)
   }
 }
+
+extension RepositorySetupTests {
+  @Test func connectionCheckIsReadOnlyAndRejectsLateSuccess() async throws {
+    let store = AccountKeychain(service: "test-\(UUID())")
+    let repo = Repository(id: 7, fullName: "ava/notes", branch: "main")
+    try await store.store(GitHubAccount(repository: repo, token: "fixture"))
+    let client = GitHubClient { request in
+      #expect(request.httpMethod == "GET")
+      #expect(request.url?.path == "/repos/ava/notes")
+      return reply(request)
+    }
+    let service = InboxService(keychain: store, client: client)
+    #expect(try await service.checkConnection(repo) == repo)
+    #expect(try await store.read()?.token == "fixture")
+    let delayed = InboxService(
+      keychain: store,
+      client: GitHubClient { request in
+        try await store.remove()
+        return reply(request)
+      })
+    await #expect(throws: CaptureFailure.destinationChanged) {
+      try await delayed.checkConnection(repo)
+    }
+    #expect(try await store.read() == nil)
+  }
+
+  @MainActor @Test func historyRetryReconcilesOpenEditorBeforeClear() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let queue = CaptureQueue(directory: folder)
+    let session = SaveSession { note, _ in
+      do { try queue.enqueue(note) } catch { return .failed(.storage) }
+      return .queued
+    }
+    let repo = Repository(id: 7, fullName: "ava/notes", branch: "main")
+    await session.save(Capture(text: "note"), to: repo)
+    let note = try #require(session.note)
+    let claim = try #require(try queue.claim(note.id, now: Date()))
+    _ = try queue.finish(claim, outcome: .unconfirmed)
+    let store = AccountKeychain(service: "test-\(UUID())")
+    try await store.store(GitHubAccount(repository: repo, token: "fixture"))
+    let service = InboxService(
+      keychain: store,
+      client: GitHubClient { request in
+        #expect(request.httpMethod == "GET")
+        if request.url?.path == "/repos/ava/notes" { return reply(request) }
+        let file = """
+          {"type":"file","encoding":"base64","path":"\(note.path)","content":"\(note.bytes.base64EncodedString())"}
+          """
+        return .init(status: 200, data: Data(file.utf8))
+      }, queue: queue)
+    let history = CaptureHistory(service: service)
+    await history.reload(session)
+    #expect(history.items.first?.state == .unconfirmed)
+    await history.retry(note.id, session: session)
+    #expect(history.items.first?.state == .saved)
+    await history.clear(session)
+    #expect(history.items.isEmpty)
+    #expect(session.state == .finished(.saved(commit: nil)))
+    await session.retry()
+    #expect(try queue.entries().isEmpty)
+    try await store.remove()
+  }
+}
+
+extension RepositorySetupTests {
+  @MainActor @Test func manualRetryJoinsAutomaticUpload() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let queue = CaptureQueue(directory: folder)
+    let repo = Repository(id: 7, fullName: "ava/notes", branch: "main")
+    let store = AccountKeychain(service: "test-\(UUID())")
+    try await store.store(GitHubAccount(repository: repo, token: "fixture"))
+    let note = try InboxNote(capture: Capture(text: "same"), repository: repo)
+    try queue.enqueue(note)
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let (events, release) = AsyncStream<Void>.makeStream()
+    actor Writes {
+      var paths: [String] = []
+      func add(_ path: String) { paths.append(path) }
+    }
+    let writes = Writes()
+    let client = GitHubClient { request in
+      guard request.httpMethod == "PUT" else { return reply(request) }
+      await writes.add(request.url?.path ?? "")
+      signal.yield()
+      for await _ in events { break }
+      let file = """
+        {"content":{"path":"\(note.path)"},"commit":{"sha":"\(String(repeating:"a",count:40))"}}
+        """
+      return .init(status: 201, data: Data(file.utf8))
+    }
+    let service = InboxService(keychain: store, client: client, queue: queue)
+    let history = CaptureHistory(service: service)
+    let session = SaveSession { _, _ in .unconfirmed }
+    let recovery = Task { await service.resume(onActivation: true) }
+    for await _ in started { break }
+    let retry = Task { await history.retry(note.id, session: session) }
+    while !history.retrying.contains(note.id) { await Task.yield() }
+    release.finish()
+    await recovery.value
+    await retry.value
+    #expect(await writes.paths == ["/repos/ava/notes/contents/" + note.path])
+    #expect(history.items.map(\.state) == [.saved])
+    #expect(history.items.first?.id == note.id)
+    try await store.remove()
+  }
+}

@@ -148,3 +148,24 @@ actor InboxService {
     }
   }
 }
+
+extension InboxService {
+  func clearCompleted(_ ids: [UUID]) throws {
+    guard let queue else { throw CaptureFailure.storage }
+    try queue.clearCompleted(ids: ids)
+  }
+
+  func checkConnection(_ repo: Repository) async throws -> Repository {
+    guard let account = try await keychain.read(), account.repository == repo else {
+      throw CaptureFailure.destinationChanged
+    }
+    let verified = try await client.connect(repository: repo, token: account.token)
+    try Task.checkCancellation()
+    guard let latest = try await keychain.read(), latest.repository == repo,
+      latest.token == account.token
+    else {
+      throw CaptureFailure.destinationChanged
+    }
+    return verified.repository
+  }
+}

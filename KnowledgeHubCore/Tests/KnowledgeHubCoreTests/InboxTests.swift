@@ -458,3 +458,32 @@ extension QueueTests {
     #expect(resumed == .saved(commit: sha))
   }
 }
+
+extension QueueTests {
+  @Test func clearDuringUploadKeepsAllUnresolvedPayloadsAfterRelaunch() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let states: [SaveOutcome?] = [
+      .saved(commit: nil), .queued, .conflict, .failed(.authentication), .failed(.rejected),
+      .unconfirmed, nil,
+    ]
+    var notes: [InboxNote] = []
+    for (index, state) in states.enumerated() {
+      let draft = try InboxNote(
+        capture: Capture(text: "note"), repository: repo,
+        created: Date(timeIntervalSince1970: Double(index)))
+      notes.append(draft)
+      try queue.enqueue(draft)
+      let claim = try #require(try queue.claim(draft.id, now: Date()))
+      if let state { _ = try queue.finish(claim, outcome: state) }
+    }
+    let before = try queue.entries()
+    #expect(before.map(\.id) == notes.reversed().map(\.id))
+    try queue.clearCompleted(ids: before.map(\.id))
+    let remaining = try queue.entries()
+    #expect(
+      remaining.map(\.state) == [.uploading, .unconfirmed, .failed, .paused, .conflicted, .queued])
+    for note in notes.dropFirst() {
+      #expect(try queue.read(note.id).bytes == note.bytes)
+    }
+  }
+}
