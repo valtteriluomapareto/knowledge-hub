@@ -106,3 +106,39 @@ plan review only when **all** of these conditions hold.
 The reviewer checks behavior, operation counts, budgets and complexity using YAGNI.
 The standard requirements for tests, resolved findings, recorded outcomes and
 green CI on the current head still apply.
+
+## GitHub capture integration
+
+The app and share extension use the same SwiftUI editor for GitHub saves and
+Copy Markdown. Only the app manages repository setup.
+
+- Use a separate, initialized private repository with a writable default branch.
+  The public source repository is never a capture destination. Configure a fine-grained
+  token for only that private repository with Contents read and write. This permission
+  covers the entire repository. An initial metadata check does not prove write access.
+- Discover private repositories with the token before asking for a destination.
+  Preselect only a single match. Connect rechecks the selection before storing
+  the account. Switching repositories can reuse the saved token.
+- The app and extension sign with the same Keychain group in `App/Keychain.entitlements`.
+  Both Info plists have to resolve to that same group. The account is device-only and
+  available while unlocked. Disconnect removes it locally. Revoke the token on GitHub
+  to invalidate it elsewhere.
+- Both targets use the same in-memory save session. Keep the editor open for the
+  request. Preserve the immutable note until the outcome is known. A cancelled request
+  may still have reached GitHub. An unconfirmed result needs a check of that same path.
+  Closing the editor loses this recovery state.
+- The app rechecks repository ID, private visibility and default branch before writes.
+  It cannot guard against changes made by the repository owner after the check.
+  A note including metadata may use up to 1,000,000 UTF-8 bytes for inline verification.
+- Automated network tests use an in-memory transport. Never put a real token, private
+  URL or private note in logs, test reports, commit messages or CI.
+
+For device acceptance, sign both targets with the same team. On an iPhone with the
+Mac off, share a public URL and selected text separately, add comments and verify one
+file per capture under `inbox/`. Check the original URL after editing the body, compare
+the bytes, try an offline save, and verify that disconnecting in the app removes
+extension access. The hosted Keychain test runs in the app process only.
+Check that Close warns before losing edits, that updating the token starts masked
+after Back, and that setup preserves a draft. With a slow connection, go back
+during discovery and check that late results do not reopen the picker. Try an
+interrupted save, verify its displayed path, and retry without creating a duplicate.

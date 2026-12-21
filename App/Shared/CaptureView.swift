@@ -2,47 +2,267 @@ import KnowledgeHubCore
 import SwiftUI
 
 struct CaptureView: View {
-  @State private var draft: Capture
+  @Bindable var editor: CaptureEditor
+  var settings: (() -> Void)?
+  var close: (() -> Void)?
   @State private var copied = false
-  private let close: (() -> Void)?
+  @State private var confirmLeave = false
+  @State private var operation: Task<Void, Never>?
+  private enum Field { case text, comment }
+  @FocusState private var editing: Field?
 
-  init(text: String = "", close: (() -> Void)? = nil) {
-    _draft = State(initialValue: Capture(text: text))
-    self.close = close
-  }
+  private var sharing: Bool { close != nil }
+  private var saving: Bool { editor.session.state == .saving }
 
   var body: some View {
-    NavigationStack {
-      Form {
-        Section("New note") {
-          TextField("Link or text", text: $draft.text, axis: .vertical)
-            .lineLimit(3...8)
-          TextField("Add a comment", text: $draft.comment, axis: .vertical)
-            .lineLimit(1...4)
+    HubPage {
+      HStack {
+        Brand()
+        Spacer()
+        if close != nil {
+          RoundButton(title: "Close", icon: "xmark", action: leave)
+        } else if let settings {
+          RoundButton(title: "Settings", icon: "gearshape", action: settings).disabled(saving)
         }
-        Section {
-          Button {
-            UIPasteboard.general.string = draft.markdown
-            copied = true
-          } label: {
-            Label(
-              copied ? "Copied" : "Copy Markdown",
-              systemImage: copied ? "checkmark" : "doc.on.doc")
-          }
-          .disabled(draft.markdown.isEmpty)
-        } footer: {
-          Text("Drafts aren’t saved. Copy the note before closing.")
-        }
-      }
-      .navigationTitle("Knowledge Hub")
-      .onChange(of: draft.markdown) { copied = false }
-      .toolbar {
-        if let close {
-          ToolbarItem(placement: .cancellationAction) {
-            Button("Close", action: close)
-          }
-        }
+      }.padding(.vertical, 8)
+      switch editor.session.state {
+      case .ready, .saving: compose
+      case .finished(.saved): success
+      case .finished(let outcome): recovery(outcome)
       }
     }
+    .onChange(of: editor.draft.markdown) { copied = false }
+    .onDisappear { cancel() }
+    .alert(sharing ? "Close this capture?" : "Start a new capture?", isPresented: $confirmLeave) {
+      Button("Cancel", role: .cancel) {}
+      Button(sharing ? "Close" : "Start over", role: .destructive) { finish() }
+    } message: {
+      if editor.session.note == nil {
+        Text("Your changes will be lost. Copy the note before closing to keep it.")
+      } else {
+        Text(
+          "This draft and its retry information will be lost. A pending save may already be in GitHub."
+        )
+      }
+    }
+  }
+
+  private func cancel() {
+    operation?.cancel()
+    editor.session.cancel()
+  }
+
+  private func leave() {
+    switch editor.session.state {
+    case .ready where !editor.edited: finish()
+    case .finished(.saved): finish()
+    default: confirmLeave = true
+    }
+  }
+
+  private func finish() {
+    cancel()
+    if let close { close() } else { editor.startOver() }
+  }
+
+  @ViewBuilder private var compose: some View {
+    Text(sharing ? (editor.draft.sourceURL == nil ? "Save text" : "Save link") : "New capture")
+      .font(sharing ? .title.bold() : .largeTitle.bold())
+      .accessibilityAddTraits(.isHeader)
+      .padding(.top, sharing ? 14 : 24)
+    VStack(alignment: .leading, spacing: 0) {
+      if let source = editor.draft.sourceURL {
+        sourceField(source)
+      } else {
+        Text("Link or text").font(.subheadline.weight(.semibold)).foregroundStyle(Hub.muted)
+        TextField(
+          "Link or text", text: $editor.draft.text,
+          prompt: Text("Paste a link or type a note…").foregroundColor(Hub.muted), axis: .vertical
+        )
+        .focused($editing, equals: .text)
+        .font(.title2).lineSpacing(4).lineLimit(sharing ? 2...6 : 4...9)
+        .accessibilityLabel("Link or text")
+        .padding(.top, 12)
+        Divider().padding(.top, 30)
+      }
+      HStack(spacing: 8) {
+        Text("Comment").font(.subheadline.weight(.semibold))
+        Text("Optional").font(.footnote)
+      }.foregroundStyle(Hub.muted).padding(.top, sharing ? 26 : 16)
+      TextField(
+        "Comment", text: $editor.draft.comment,
+        prompt: Text("Why save this?").foregroundColor(Hub.muted), axis: .vertical
+      )
+      .focused($editing, equals: .comment)
+      .font(.body).lineSpacing(3).lineLimit(2...6)
+      .accessibilityLabel("Comment, optional").padding(.top, 12)
+    }
+    .disabled(saving)
+    .padding(.top, sharing ? 22 : 30)
+
+    Spacer(minLength: 24)
+    VStack(spacing: 9) {
+      if let failure = editor.session.lastError, !saving {
+        Text(failure.message).font(.subheadline).foregroundStyle(Hub.warning)
+      }
+      Divider()
+      if let repo = editor.destination {
+        if let settings, !saving {
+          Button(action: settings) {
+            HStack {
+              RepositoryLabel(repository: repo)
+              Image(systemName: "chevron.right").font(.footnote)
+            }.frame(minHeight: 56).contentShape(Rectangle())
+          }
+        } else {
+          RepositoryLabel(repository: repo).frame(minHeight: 56)
+        }
+        MainAction(
+          title: saving ? "Saving…" : "Save to GitHub", icon: "square.and.arrow.down",
+          busy: saving
+        ) {
+          editing = nil
+          operation = Task { await editor.save() }
+        }.disabled(!editor.canSave)
+      } else if editor.readError {
+        Text(CaptureFailure.keychain.message).font(.subheadline)
+        MainAction(title: "Try again", icon: "arrow.clockwise") {
+          operation = Task { await editor.refresh() }
+        }
+      } else {
+        HStack(spacing: 12) {
+          Image(systemName: "lock")
+          Text(
+            sharing
+              ? "Open Knowledge Hub to connect a private repository. You can still copy this note."
+              : "Connect a private repository to save notes. You can also copy Markdown."
+          )
+          .font(.subheadline).foregroundStyle(Hub.muted)
+        }.frame(maxWidth: .infinity, minHeight: 56, alignment: .leading)
+        if let settings { MainAction(title: "Connect GitHub", icon: "link", action: settings) }
+      }
+      copyButton
+    }
+  }
+
+  private func sourceField(_ url: URL) -> some View {
+    VStack(alignment: .leading, spacing: 8) {
+      HStack(spacing: 12) {
+        Image(systemName: "link").font(.title2.bold()).foregroundStyle(Hub.orange)
+          .frame(width: 42, height: 42).background(
+            Color(uiColor: .systemBackground), in: RoundedRectangle(cornerRadius: 13))
+        VStack(alignment: .leading, spacing: 3) {
+          Text(verbatim: url.host() ?? "Link").font(.headline)
+          TextField("Link or text", text: $editor.draft.text, axis: .vertical)
+            .focused($editing, equals: .text)
+            .autocorrectionDisabled().textInputAutocapitalization(.never)
+            .font(.subheadline).foregroundStyle(Hub.muted).lineLimit(1...5)
+        }
+      }
+      if editor.draft.text != url.absoluteString {
+        Text("Original source included in GitHub note").font(.footnote.bold())
+        Text(verbatim: url.absoluteString).font(.footnote).foregroundStyle(Hub.muted)
+      }
+    }.padding(16).background(Hub.panel, in: RoundedRectangle(cornerRadius: 18))
+  }
+
+  private var copyButton: some View {
+    Button {
+      UIPasteboard.general.string = editor.draft.markdown
+      copied = true
+    } label: {
+      Label(copied ? "Copied" : "Copy Markdown", systemImage: copied ? "checkmark" : "doc.on.doc")
+        .font(.callout.weight(.medium)).frame(maxWidth: .infinity, minHeight: 48)
+    }.disabled(editor.draft.markdown.isEmpty)
+  }
+
+  @ViewBuilder private var success: some View {
+    Spacer(minLength: 28)
+    VStack(spacing: 14) {
+      Image(systemName: "checkmark").font(.title.bold()).foregroundStyle(Hub.success)
+        .frame(width: 76, height: 76).background(Hub.success.opacity(0.12), in: Circle())
+      Text("Saved to GitHub").font(.title.bold())
+      if let repo = editor.destination {
+        Text(verbatim: "\(repo.displayName) · \(repo.branch) / inbox")
+          .font(.subheadline).foregroundStyle(Hub.muted)
+      }
+    }.frame(maxWidth: .infinity).multilineTextAlignment(.center)
+    Spacer(minLength: 36)
+    MainAction(title: sharing ? "Done" : "New capture", action: finish)
+  }
+
+  @ViewBuilder private func recovery(_ outcome: SaveOutcome) -> some View {
+    let uncertain = outcome == .unconfirmed
+    let conflict = outcome == .conflict
+    let offline = outcome == .failed(.offline)
+    let title =
+      uncertain
+      ? "Save unconfirmed"
+      : conflict ? "File conflict" : offline ? "You’re offline" : "Couldn’t save"
+    Label {
+      Text(title)
+    } icon: {
+      Image(systemName: "exclamationmark.circle").foregroundStyle(Hub.warning)
+    }
+    .font(.title2.bold()).padding(.top, 20).accessibilityAddTraits(.isHeader)
+    Group {
+      if uncertain {
+        Text("We couldn’t confirm the save. Your note may already be in GitHub.")
+      } else if conflict {
+        Text("A different file already exists at this path. Nothing was overwritten.")
+      } else if offline {
+        Text("Nothing was sent. Check your connection and try again.")
+      } else if let error = editor.session.lastError {
+        Text(error.message)
+      }
+    }.foregroundStyle(Hub.muted).padding(.top, 16)
+    VStack(alignment: .leading, spacing: 10) {
+      if let url = editor.draft.sourceURL {
+        Label {
+          Text(verbatim: url.host() ?? "Link")
+        } icon: {
+          Image(systemName: "link").foregroundStyle(Hub.orange)
+        }
+        .font(.subheadline.bold())
+      }
+      if let source = editor.draft.sourceURL, editor.draft.text == source.absoluteString {
+        Text(verbatim: editor.draft.comment.isEmpty ? source.absoluteString : editor.draft.comment)
+          .lineLimit(5).textSelection(.enabled)
+      } else {
+        Text(verbatim: editor.draft.markdown).lineLimit(6).textSelection(.enabled)
+      }
+      if let source = editor.draft.sourceURL, editor.draft.text != source.absoluteString {
+        Text("Copy Markdown includes your edits and comment. Copy the original source separately.")
+          .font(.footnote).foregroundStyle(Hub.muted)
+        Text(verbatim: source.absoluteString).font(.footnote).textSelection(.enabled)
+      }
+    }.padding(16).frame(maxWidth: .infinity, alignment: .leading)
+      .background(Hub.panel, in: RoundedRectangle(cornerRadius: 18)).padding(.vertical, 18)
+    if let repo = editor.destination {
+      Text(verbatim: "\(repo.displayName) · \(repo.branch)").font(.subheadline.bold())
+    }
+    if (uncertain || conflict), let note = editor.session.note {
+      Text(verbatim: note.path).font(.footnote.monospaced()).textSelection(.enabled).padding(
+        .top, 5)
+    }
+    Text(
+      uncertain
+        ? "Retry checks the same file first. Copy your note before closing if you’re still offline."
+        : "This draft is temporary. Copy it before closing."
+    )
+    .font(.subheadline).foregroundStyle(Hub.muted).padding(.top, 8)
+    if uncertain, let error = editor.session.lastError {
+      Text(error.message).font(.subheadline).foregroundStyle(Hub.warning).padding(.top, 8)
+    }
+    Spacer(minLength: 20)
+    if !sharing {
+      Button("Start over", action: leave).frame(maxWidth: .infinity, minHeight: 48)
+    }
+    if !conflict {
+      MainAction(title: uncertain ? "Check and retry" : "Try again", icon: "arrow.clockwise") {
+        operation = Task { await editor.session.retry() }
+      }
+    }
+    copyButton.padding(.top, 9)
   }
 }
