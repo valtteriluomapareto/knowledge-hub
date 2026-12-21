@@ -3,6 +3,8 @@
 Save web links, selected text, images and PDFs as Markdown notes in a private GitHub
 repository. Start a capture in the app or use the iPhone share sheet.
 
+<img src="docs/images/first-use.png" width="240" alt="Knowledge Hub first use with a single Connect to GitHub button">
+
 ## Try it
 
 1. Open [App/KnowledgeHub.xcodeproj](App/KnowledgeHub.xcodeproj) in Xcode.
