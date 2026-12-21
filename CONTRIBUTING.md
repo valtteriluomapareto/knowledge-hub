@@ -51,6 +51,12 @@ Anyone who can create or move a matching tag can bypass the button’s CI check.
 Reserve this prefix for the workflow. If a build fails, check the exact commit
 in Cloud and retry there instead of deleting or moving its tag.
 
+The app declares `ITSAppUsesNonExemptEncryption` as Boolean `false` in
+[AppInfo.plist](App/AppInfo.plist). The app and extension rely on Apple’s HTTPS,
+Keychain and file protection. CryptoKit hashes attachments to verify integrity.
+Recheck [Apple’s export guidance](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)
+before adding cryptography or dependencies that change this assessment.
+
 ## Changing the editor
 
 Keep Markdown rules in the local package. Add tests there for new behavior.
