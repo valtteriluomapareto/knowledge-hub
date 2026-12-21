@@ -1,0 +1,598 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		05F25925D9AE9DD87B7789A0 /* KnowledgeHubCore in Frameworks */ = {isa = PBXBuildFile; productRef = F6078F07B0B4AE3EA3039AFD /* KnowledgeHubCore */; };
+		67F351F6EB94F58ECA957362 /* KnowledgeHubShare.appex in Embed App Extensions */ = {isa = PBXBuildFile; fileRef = 42BF92AC3F28052A5775CEAB /* KnowledgeHubShare.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, ); }; };
+		74CECF4A00F3F25E66767FEB /* KnowledgeHubCore in Frameworks */ = {isa = PBXBuildFile; productRef = 3AC24D3E81655B4A5ABAA429 /* KnowledgeHubCore */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		20B21891EA0E9E929A201E13 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A8C75986FF920E91F871496E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = CFA5BCB4A9A8DEA1B0F66EC5;
+			remoteInfo = KnowledgeHub;
+		};
+		927BC519FA7AE43266A6311D /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A8C75986FF920E91F871496E /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = 7E438808B30254327FDDF081;
+			remoteInfo = KnowledgeHubShare;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		AF204819032243E88C6B8A62 /* Embed App Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				67F351F6EB94F58ECA957362 /* KnowledgeHubShare.appex in Embed App Extensions */,
+			);
+			name = "Embed App Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		42BF92AC3F28052A5775CEAB /* KnowledgeHubShare.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = KnowledgeHubShare.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		560711B3F83B6612A7FDEE14 /* KnowledgeHub.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = KnowledgeHub.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		CCA6F95AB026BDD4E88DE25A /* KnowledgeHubTests.xctest */ = {isa = PBXFileReference; explicitFileType = wrapper.cfbundle; includeInIndex = 0; path = KnowledgeHubTests.xctest; sourceTree = BUILT_PRODUCTS_DIR; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		97D490CB085EE79B1FF6D00D /* Exceptions for "KnowledgeHubShare" folder in "KnowledgeHubShare" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = 7E438808B30254327FDDF081 /* KnowledgeHubShare */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		0C76BEB4DC94B24E9F306F8D /* KnowledgeHubTests */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
+			path = KnowledgeHubTests;
+			sourceTree = "<group>";
+		};
+		3C8F8644DAA1E2DC123D429F /* KnowledgeHub */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
+			path = KnowledgeHub;
+			sourceTree = "<group>";
+		};
+		4B97597E83562740FAF925A2 /* KnowledgeHubShare */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				97D490CB085EE79B1FF6D00D /* Exceptions for "KnowledgeHubShare" folder in "KnowledgeHubShare" target */,
+			);
+			path = KnowledgeHubShare;
+			sourceTree = "<group>";
+		};
+		6A698C03E073BC2D9A9C1CF0 /* Shared */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+			);
+			path = Shared;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		03497DD5F80A1E354FEE4FF9 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				74CECF4A00F3F25E66767FEB /* KnowledgeHubCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		19B53D40C032AB57ABCAF869 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				05F25925D9AE9DD87B7789A0 /* KnowledgeHubCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		CCB803C683E7479F047E5D5C /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		201A2D8BB4F13A5CF3E1C472 = {
+			isa = PBXGroup;
+			children = (
+				E1A6FA1745333ACD2D3B8F0A /* Products */,
+				3C8F8644DAA1E2DC123D429F /* KnowledgeHub */,
+				4B97597E83562740FAF925A2 /* KnowledgeHubShare */,
+				6A698C03E073BC2D9A9C1CF0 /* Shared */,
+				0C76BEB4DC94B24E9F306F8D /* KnowledgeHubTests */,
+			);
+			sourceTree = "<group>";
+		};
+		E1A6FA1745333ACD2D3B8F0A /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				560711B3F83B6612A7FDEE14 /* KnowledgeHub.app */,
+				42BF92AC3F28052A5775CEAB /* KnowledgeHubShare.appex */,
+				CCA6F95AB026BDD4E88DE25A /* KnowledgeHubTests.xctest */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		7E438808B30254327FDDF081 /* KnowledgeHubShare */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 54BEE795244AB2FC66BE2E4B /* Build configuration list for PBXNativeTarget "KnowledgeHubShare" */;
+			buildPhases = (
+				60773C8BC255F5B55B1723B8 /* Sources */,
+				03497DD5F80A1E354FEE4FF9 /* Frameworks */,
+				B17B73115C01610D4561ACE1 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				4B97597E83562740FAF925A2 /* KnowledgeHubShare */,
+				6A698C03E073BC2D9A9C1CF0 /* Shared */,
+			);
+			name = KnowledgeHubShare;
+			packageProductDependencies = (
+				3AC24D3E81655B4A5ABAA429 /* KnowledgeHubCore */,
+			);
+			productName = KnowledgeHubShare;
+			productReference = 42BF92AC3F28052A5775CEAB /* KnowledgeHubShare.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+		C761AF872F58E95E24A46745 /* KnowledgeHubTests */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = 71F6812EE8D78DB12D75F8CD /* Build configuration list for PBXNativeTarget "KnowledgeHubTests" */;
+			buildPhases = (
+				62CF911B63AFF1E4B5C65EB3 /* Sources */,
+				CCB803C683E7479F047E5D5C /* Frameworks */,
+				37346A7CE54D8AE72A18345D /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				A418555DB8AFDD513630B8B7 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				0C76BEB4DC94B24E9F306F8D /* KnowledgeHubTests */,
+			);
+			name = KnowledgeHubTests;
+			productName = KnowledgeHubTests;
+			productReference = CCA6F95AB026BDD4E88DE25A /* KnowledgeHubTests.xctest */;
+			productType = "com.apple.product-type.bundle.unit-test";
+		};
+		CFA5BCB4A9A8DEA1B0F66EC5 /* KnowledgeHub */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = A8B10141ED4FCCB7164202B5 /* Build configuration list for PBXNativeTarget "KnowledgeHub" */;
+			buildPhases = (
+				8C0915E7F16B6C15E30998AF /* Sources */,
+				19B53D40C032AB57ABCAF869 /* Frameworks */,
+				27AF1D09E76DC5E9649AF996 /* Resources */,
+				AF204819032243E88C6B8A62 /* Embed App Extensions */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				C6275AA8BDC2D4608F82BA47 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				3C8F8644DAA1E2DC123D429F /* KnowledgeHub */,
+				6A698C03E073BC2D9A9C1CF0 /* Shared */,
+			);
+			name = KnowledgeHub;
+			packageProductDependencies = (
+				F6078F07B0B4AE3EA3039AFD /* KnowledgeHubCore */,
+			);
+			productName = KnowledgeHub;
+			productReference = 560711B3F83B6612A7FDEE14 /* KnowledgeHub.app */;
+			productType = "com.apple.product-type.application";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A8C75986FF920E91F871496E /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				LastSwiftUpdateCheck = 2660;
+				LastUpgradeCheck = 2660;
+			};
+			buildConfigurationList = 1CAB8445A6CBDD493206DB07 /* Build configuration list for PBXProject "KnowledgeHub" */;
+			compatibilityVersion = "Xcode 16.0";
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = 201A2D8BB4F13A5CF3E1C472;
+			minimizedProjectReferenceProxies = 0;
+			packageReferences = (
+				592C3773851D56AC0163B891 /* XCLocalSwiftPackageReference "KnowledgeHubCore" */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = E1A6FA1745333ACD2D3B8F0A /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				CFA5BCB4A9A8DEA1B0F66EC5 /* KnowledgeHub */,
+				7E438808B30254327FDDF081 /* KnowledgeHubShare */,
+				C761AF872F58E95E24A46745 /* KnowledgeHubTests */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		27AF1D09E76DC5E9649AF996 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		37346A7CE54D8AE72A18345D /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		B17B73115C01610D4561ACE1 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		60773C8BC255F5B55B1723B8 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		62CF911B63AFF1E4B5C65EB3 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		8C0915E7F16B6C15E30998AF /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		A418555DB8AFDD513630B8B7 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = KnowledgeHub;
+			target = CFA5BCB4A9A8DEA1B0F66EC5 /* KnowledgeHub */;
+			targetProxy = 20B21891EA0E9E929A201E13 /* PBXContainerItemProxy */;
+		};
+		C6275AA8BDC2D4608F82BA47 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			name = KnowledgeHubShare;
+			target = 7E438808B30254327FDDF081 /* KnowledgeHubShare */;
+			targetProxy = 927BC519FA7AE43266A6311D /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		06AAE8CE3904F660F771028B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = KnowledgeHubShare/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Knowledge Hub";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.valtteriluoma.knowledgehub.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		6D09352A4AD3C5BF268C67EA /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.valtteriluoma.knowledgehub.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/KnowledgeHub.app/KnowledgeHub";
+			};
+			name = Debug;
+		};
+		7CB01876B3FDD9B727C56878 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				APPLICATION_EXTENSION_API_ONLY = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = KnowledgeHubShare/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "Knowledge Hub";
+				PRODUCT_BUNDLE_IDENTIFIER = dev.valtteriluoma.knowledgehub.share;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		9D9BCC338993B97358AF2C53 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Knowledge Hub";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.valtteriluoma.knowledgehub;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+			};
+			name = Debug;
+		};
+		B45D045739D1D27077A906D9 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_DYNAMIC_NO_PIC = NO;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_OPTIMIZATION_LEVEL = 0;
+				GCC_PREPROCESSOR_DEFINITIONS = (
+					"DEBUG=1",
+					"$(inherited)",
+				);
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE;
+				MTL_FAST_MATH = YES;
+				ONLY_ACTIVE_ARCH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "DEBUG $(inherited)";
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Debug;
+		};
+		C2416974B0E6AFABBB2EE81B /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				CLANG_ANALYZER_NONNULL = YES;
+				CLANG_ANALYZER_NUMBER_OBJECT_CONVERSION = YES_AGGRESSIVE;
+				CLANG_CXX_LANGUAGE_STANDARD = "gnu++14";
+				CLANG_CXX_LIBRARY = "libc++";
+				CLANG_ENABLE_MODULES = YES;
+				CLANG_ENABLE_OBJC_ARC = YES;
+				CLANG_ENABLE_OBJC_WEAK = YES;
+				CLANG_WARN_BLOCK_CAPTURE_AUTORELEASING = YES;
+				CLANG_WARN_BOOL_CONVERSION = YES;
+				CLANG_WARN_COMMA = YES;
+				CLANG_WARN_CONSTANT_CONVERSION = YES;
+				CLANG_WARN_DEPRECATED_OBJC_IMPLEMENTATIONS = YES;
+				CLANG_WARN_DIRECT_OBJC_ISA_USAGE = YES_ERROR;
+				CLANG_WARN_DOCUMENTATION_COMMENTS = YES;
+				CLANG_WARN_EMPTY_BODY = YES;
+				CLANG_WARN_ENUM_CONVERSION = YES;
+				CLANG_WARN_INFINITE_RECURSION = YES;
+				CLANG_WARN_INT_CONVERSION = YES;
+				CLANG_WARN_NON_LITERAL_NULL_CONVERSION = YES;
+				CLANG_WARN_OBJC_IMPLICIT_RETAIN_SELF = YES;
+				CLANG_WARN_OBJC_LITERAL_CONVERSION = YES;
+				CLANG_WARN_OBJC_ROOT_CLASS = YES_ERROR;
+				CLANG_WARN_QUOTED_INCLUDE_IN_FRAMEWORK_HEADER = YES;
+				CLANG_WARN_RANGE_LOOP_ANALYSIS = YES;
+				CLANG_WARN_STRICT_PROTOTYPES = YES;
+				CLANG_WARN_SUSPICIOUS_MOVE = YES;
+				CLANG_WARN_UNGUARDED_AVAILABILITY = YES_AGGRESSIVE;
+				CLANG_WARN_UNREACHABLE_CODE = YES;
+				CLANG_WARN__DUPLICATE_METHOD_MATCH = YES;
+				CODE_SIGN_STYLE = Automatic;
+				COPY_PHASE_STRIP = NO;
+				CURRENT_PROJECT_VERSION = 1;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_NS_ASSERTIONS = NO;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_USER_SCRIPT_SANDBOXING = YES;
+				GCC_C_LANGUAGE_STANDARD = gnu11;
+				GCC_NO_COMMON_BLOCKS = YES;
+				GCC_WARN_64_TO_32_BIT_CONVERSION = YES;
+				GCC_WARN_ABOUT_RETURN_TYPE = YES_ERROR;
+				GCC_WARN_UNDECLARED_SELECTOR = YES;
+				GCC_WARN_UNINITIALIZED_AUTOS = YES_AGGRESSIVE;
+				GCC_WARN_UNUSED_FUNCTION = YES;
+				GCC_WARN_UNUSED_VARIABLE = YES;
+				IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+				MARKETING_VERSION = 0.1.0;
+				MTL_ENABLE_DEBUG_INFO = NO;
+				MTL_FAST_MATH = YES;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SDKROOT = iphoneos;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_OPTIMIZATION_LEVEL = "-O";
+				SWIFT_STRICT_CONCURRENCY = complete;
+				SWIFT_TREAT_WARNINGS_AS_ERRORS = YES;
+				SWIFT_VERSION = 6.0;
+				TARGETED_DEVICE_FAMILY = 1;
+			};
+			name = Release;
+		};
+		C70B4FEE590DEB3916AA7CD8 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				BUNDLE_LOADER = "$(TEST_HOST)";
+				GENERATE_INFOPLIST_FILE = YES;
+				PRODUCT_BUNDLE_IDENTIFIER = dev.valtteriluoma.knowledgehub.tests;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				TEST_HOST = "$(BUILT_PRODUCTS_DIR)/KnowledgeHub.app/KnowledgeHub";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+		FA73224A0FB2C3F198100CBF /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_KEY_CFBundleDisplayName = "Knowledge Hub";
+				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
+				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
+				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
+				INFOPLIST_KEY_UISupportedInterfaceOrientations = "UIInterfaceOrientationPortrait UIInterfaceOrientationLandscapeLeft UIInterfaceOrientationLandscapeRight";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = dev.valtteriluoma.knowledgehub;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				VALIDATE_PRODUCT = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		1CAB8445A6CBDD493206DB07 /* Build configuration list for PBXProject "KnowledgeHub" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B45D045739D1D27077A906D9 /* Debug */,
+				C2416974B0E6AFABBB2EE81B /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		54BEE795244AB2FC66BE2E4B /* Build configuration list for PBXNativeTarget "KnowledgeHubShare" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				06AAE8CE3904F660F771028B /* Release */,
+				7CB01876B3FDD9B727C56878 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		71F6812EE8D78DB12D75F8CD /* Build configuration list for PBXNativeTarget "KnowledgeHubTests" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				C70B4FEE590DEB3916AA7CD8 /* Release */,
+				6D09352A4AD3C5BF268C67EA /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		A8B10141ED4FCCB7164202B5 /* Build configuration list for PBXNativeTarget "KnowledgeHub" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				FA73224A0FB2C3F198100CBF /* Release */,
+				9D9BCC338993B97358AF2C53 /* Debug */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		592C3773851D56AC0163B891 /* XCLocalSwiftPackageReference "KnowledgeHubCore" */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = ../KnowledgeHubCore;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		3AC24D3E81655B4A5ABAA429 /* KnowledgeHubCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KnowledgeHubCore;
+		};
+		F6078F07B0B4AE3EA3039AFD /* KnowledgeHubCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = KnowledgeHubCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A8C75986FF920E91F871496E /* Project object */;
+}

@@ -1,0 +1,42 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: macos-26
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Select pinned Xcode
+        run: |
+          version=$(cat .xcode-version)
+          developer="/Applications/Xcode_${version}.app/Contents/Developer"
+          test -d "$developer"
+          echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
+      - name: Verify package, app and extension
+        run: |
+          xcodebuild -version
+          xcrun swift-format --version
+          swiftlint version
+          scripts/verify.sh full
+      - name: Save verification reports on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: knowledge-hub-tests
+          path: build/check.*/
+          retention-days: 7
+          if-no-files-found: ignore

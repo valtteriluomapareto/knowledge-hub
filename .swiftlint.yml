@@ -1,0 +1,20 @@
+included:
+  - App
+  - KnowledgeHubCore/Sources
+  - KnowledgeHubCore/Tests
+
+# swift-format owns layout. Keep the lint rules focused on correctness and clarity.
+only_rules:
+  - duplicate_imports
+  - empty_count
+  - empty_string
+  - fatal_error_message
+  - force_cast
+  - force_try
+  - force_unwrapping
+  - implicitly_unwrapped_optional
+  - redundant_discardable_let
+  - unneeded_override
+  - unused_closure_parameter
+  - unused_optional_binding
+  - weak_delegate
