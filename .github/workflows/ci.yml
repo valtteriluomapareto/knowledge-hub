@@ -26,6 +26,10 @@ jobs:
           developer="/Applications/Xcode_${version}.app/Contents/Developer"
           test -d "$developer"
           echo "DEVELOPER_DIR=$developer" >> "$GITHUB_ENV"
+      - name: Install SwiftLint if missing
+        env:
+          HOMEBREW_NO_AUTO_UPDATE: "1"
+        run: command -v swiftlint >/dev/null || brew install swiftlint
       - name: Verify package, app and extension
         run: |
           xcodebuild -version
