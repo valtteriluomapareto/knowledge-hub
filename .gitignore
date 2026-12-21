@@ -9,3 +9,7 @@ xcuserdata/
 .swiftlint_cache/
 *.xcconfig.local
 .env
+
+# Share project skills without committing local agent settings or worktrees.
+.claude/*
+!.claude/skills/

@@ -51,3 +51,58 @@ in another app. Add a comment and paste the copied result into Notes. Check that
 one blank line separates the fields, a blank draft disables copying, and closing
 the extension returns to the host app. The automated bundle test checks registration
 and versions without driving the share sheet.
+
+## Pull Requests
+
+Follow this workflow for each agent-authored PR unless the user explicitly
+requests a different flow. Keep unrelated changes separate. Each PR needs its
+own review and passing checks on its latest commit.
+
+### Standard review
+
+1. Record the scope, compatibility constraints and validation plan in the existing
+   task or issue. Use Silta for registered work. If there is no task or issue,
+   share the plan in chat.
+2. Ask three independent subagents to review the same plan. Give each reviewer
+   the relevant constraints and the brief below.
+3. Reconcile their findings and update the plan before implementing.
+4. Write meaningful tests before production changes whenever practical. For a bug
+   fix, show that the regression test fails for the expected reason on the old
+   code, then passes with the fix. Explain exceptions such as documentation-only
+   changes. Avoid tests that just repeat the implementation or prose.
+5. Have the same three reviewers examine the implementation against the updated
+   plan. Resolve actionable findings, rerun affected checks and record each
+   reviewer's conclusions and the disposition of their findings. If reviewers
+   are unavailable, disclose the gap. Self-review cannot replace independent review.
+6. Include the change, rationale, test results and documentation impact in the PR.
+   For UI changes, add a screenshot or short recording when practical. Merge only
+   after resolving actionable findings and confirming green CI on the current head.
+
+| Reviewer | Review brief |
+| --- | --- |
+| Senior Architect | Check responsibilities, dependencies, data flow and concurrency across the core package, app and Share Extension. Flag compatibility risks. |
+| Senior Tester | Check correctness, failure modes, edge cases and regression coverage. Distinguish what the package tests, simulator tests and manual checks actually prove. |
+| Pragmatic Developer | Check that the change solves the stated need. Challenge unnecessary scope, abstractions and safeguards. Recommend the smallest sufficient solution. |
+
+Every Pragmatic Developer review must use the [local YAGNI skill](.claude/skills/yagni/SKILL.md),
+including plan reviews, implementation reviews and the exception below. For each
+finding give the trigger, evidence, likelihood × impact score and recommendation.
+The stopping rule ends optional rounds only. Required reviews, tests, CI and
+unresolved blockers still apply.
+
+### Small performance PRs
+
+A single Pragmatic Developer may review the implementation without a separate
+plan review only when **all** of these conditions hold.
+
+- The PR is size S, solely improves performance and preserves behavior.
+- Tests count the affected operations, and existing regression checks cover the change.
+- The change preserves those checks, existing compatibility guarantees, persisted
+  formats, capture behavior, privacy protections and share-sheet contracts.
+- The task or issue already records the decisions, scope, compatibility constraints
+  and validation budgets. No explicit requirement calls for additional reviewers
+  or a separate plan review.
+
+The reviewer checks behavior, operation counts, budgets and complexity using YAGNI.
+The standard requirements for tests, resolved findings, recorded outcomes and
+green CI on the current head still apply.
