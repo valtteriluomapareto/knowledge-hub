@@ -46,3 +46,29 @@ if ! encryption=$(plutil -extract ITSAppUsesNonExemptEncryption raw -expect bool
   exit 1
 fi
 echo "Unsigned Release app built with assets and embedded extension."
+
+# Verify the actual Debug compiler inputs and the shipped binaries, including the extension.
+intermediates=build/DerivedData/Build/Intermediates.noindex/KnowledgeHub.build/Debug-iphonesimulator
+for target in KnowledgeHub KnowledgeHubShare; do
+  for list in "$intermediates"/"$target".build/Objects-normal/*/"$target".SwiftFileList; do
+    test -s "$list"
+  done
+done
+for source in App/KnowledgeHub/SimulatorControl/*.swift; do
+  if [[ $(head -n 1 "$source") != '#if DEBUG && targetEnvironment(simulator)' ]] ||
+    [[ $(tail -n 1 "$source") != '#endif' ]] ||
+    ! grep -Fq "$source" "$intermediates"/KnowledgeHub.build/Objects-normal/*/KnowledgeHub.SwiftFileList ||
+    grep -Fq "$source" "$intermediates"/KnowledgeHubShare.build/Objects-normal/*/KnowledgeHubShare.SwiftFileList; then
+    echo "Simulator control must be gated and exclusive to the app target." >&2
+    exit 1
+  fi
+done
+for binary in "$app/KnowledgeHub" "$app/PlugIns/KnowledgeHubShare.appex/KnowledgeHubShare"; do
+  test -s "$binary"
+  if LC_ALL=C grep -aEq 'ControlLaunch|--hub-fixture|FixtureRun|HubControl' "$binary"; then
+    echo "Simulator controls detected in Release." >&2
+    exit 1
+  fi
+done
+python3 -B scripts/test_hub.py
+echo "Simulator control boundaries verified."

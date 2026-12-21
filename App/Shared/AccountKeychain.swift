@@ -2,8 +2,14 @@ import Foundation
 import KnowledgeHubCore
 import Security
 
+protocol AccountStore: Sendable {
+  func read() async throws -> GitHubAccount?
+  func store(_ account: GitHubAccount) async throws
+  func remove() async throws
+}
+
 /// One item keeps the token and its validated destination together across both processes.
-actor AccountKeychain {
+actor AccountKeychain: AccountStore {
   static let shared = AccountKeychain()
   private let service: String
 

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct HistoryView: View {
   let session: SaveSession
-  @State private var history = CaptureHistory()
+  @State var history: CaptureHistory
   @State private var confirmClear = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase

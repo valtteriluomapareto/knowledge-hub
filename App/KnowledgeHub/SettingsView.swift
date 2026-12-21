@@ -9,8 +9,8 @@ struct SettingsView: View {
   @State private var confirmDisconnect = false
   @State private var instructions = false
 
-  init(repository: Repository?) {
-    _setup = State(initialValue: RepositorySetup(repository: repository))
+  init(setup: RepositorySetup) {
+    _setup = State(initialValue: setup)
   }
 
   private var root: Bool {

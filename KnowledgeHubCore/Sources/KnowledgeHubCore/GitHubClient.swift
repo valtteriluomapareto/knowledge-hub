@@ -40,6 +40,17 @@ public struct GitHubClient: Sendable {
 
   init(send: @escaping Transport) { self.transport = { request, _ in try await send(request) } }
 
+  #if DEBUG && targetEnvironment(simulator)
+    public static func simulated(
+      _ respond: @escaping @Sendable (URLRequest) async throws -> (Int, Data)
+    ) -> GitHubClient {
+      GitHubClient { request in
+        let (status, data) = try await respond(request)
+        return Response(status: status, data: data)
+      }
+    }
+  #endif
+
   public init() {
     let config = URLSessionConfiguration.ephemeral
     config.urlCache = nil
