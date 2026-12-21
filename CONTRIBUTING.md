@@ -35,6 +35,22 @@ Reports go under `build/check.*`. The [CI workflow](.github/workflows/ci.yml) ru
 the full command for pull requests and pushes to main. It retains failure reports
 for seven days. The Release build checks packaging and skips device signing.
 
+## Internal TestFlight releases
+
+After push CI passes on `main`, open **Actions → Deploy to TestFlight → Run workflow**
+and select `main`. The workflow checks the selected commit and creates a single
+`testflight-<full commit SHA>` tag. Repeating the request leaves the tag in place.
+The deploy step confirms the tag exists. Other branches skip the job.
+Follow the **TestFlight** workflow in
+Xcode Cloud for the archive result and check processing in App Store Connect.
+
+Xcode Cloud signs the iOS app and Share Extension for internal testing only.
+It watches tags beginning with `testflight-` and also allows manual starts on
+`main`. Ordinary pushes to branches and pull requests run no Cloud builds.
+Anyone who can create or move a matching tag can bypass the button’s CI check.
+Reserve this prefix for the workflow. If a build fails, check the exact commit
+in Cloud and retry there instead of deleting or moving its tag.
+
 ## Changing the editor
 
 Keep Markdown rules in the local package. Add tests there for new behavior.
