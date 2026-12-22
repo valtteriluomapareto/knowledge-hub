@@ -531,3 +531,31 @@ extension AttachmentTests {
     #expect(try Data(contentsOf: file.url) == sample)
   }
 }
+
+extension AttachmentTests {
+  @Test(arguments: [1, 2, 3, 4, 5, 6])
+  func disconnectBetweenAssetAndNoteRequests(after: Int) async throws {
+    defer { clean() }
+    let note = try enqueue()
+    actor Requests {
+      var count = 0
+      func sent() { count += 1 }
+    }
+    let requests = Requests()
+    let client = GitHubClient { [server] request in
+      await requests.sent()
+      return try await server.respond(request)
+    }
+    _ = await queue.deliver(note.id, client: client) {
+      await requests.count < after ? GitHubAccount(repository: repo, token: "fixture") : nil
+    }
+    let entry = try queue.read(note.id)
+    #expect(await requests.count == after)
+    #expect(entry.state == .paused)
+    #expect(entry.reason == .unconfigured)
+    #expect(entry.uncertain == (after == 4))
+    #expect(entry.bytes == note.bytes)
+    #expect(try Data(contentsOf: queue.payload(note.id)) == sample)
+    #expect(await server.writes == (after >= 4 ? [path(note)] : []))
+  }
+}
