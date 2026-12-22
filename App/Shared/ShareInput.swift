@@ -64,7 +64,7 @@ enum ShareInput {
 extension ShareInput {
   static func capture(
     _ providers: [NSItemProvider], fallback: String? = nil,
-    queue: CaptureQueue? = InboxService.sharedQueue
+    queue: CaptureQueue? = InboxService.sharedQueue, allowLarge: Bool = false
   ) async throws -> Capture {
     // A shared page may include a preview image, even on a separate provider.
     if let link = await webLink(providers) { return link }
@@ -90,7 +90,9 @@ extension ShareInput {
           // The system is free to remove the source as soon as this callback returns.
           continuation.resume(
             with: Result {
-              try queue.stage(url, as: kind, fallbackExtension: type.preferredFilenameExtension)
+              try queue.stage(
+                url, as: kind, fallbackExtension: type.preferredFilenameExtension,
+                allowLarge: allowLarge)
             })
         }
       }

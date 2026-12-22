@@ -6,6 +6,7 @@ struct SettingsView: View {
   @State private var setup: RepositorySetup
   @State private var lookup: Task<Void, Never>?
   @Environment(\.scenePhase) private var scenePhase
+  @AppStorage(AttachmentPicker.largeFilesKey) private var allowLarge = false
   @State private var confirmDisconnect = false
   @State private var instructions = false
 
@@ -259,6 +260,12 @@ struct SettingsView: View {
       confirmDisconnect = true
     }
     .font(.headline).foregroundStyle(Hub.warning).frame(minHeight: 48).padding(.top, 16)
+    Divider().padding(.vertical, 12)
+    Toggle("Allow large attachments", isOn: $allowLarge)
+      .font(.callout.weight(.medium)).tint(Hub.orange)
+    caption(
+      "Raise the in-app limit from 10 MB to 40 MB. Large files use more data and grow your repository. Keep the app open during upload. Sharing from other apps stays limited to 10 MB."
+    )
     Spacer(minLength: 24)
     MainAction(title: "Done", busy: setup.committing) { dismiss() }
   }

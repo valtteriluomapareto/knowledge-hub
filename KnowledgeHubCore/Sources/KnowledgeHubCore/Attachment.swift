@@ -20,9 +20,10 @@ public struct AttachmentInfo: Codable, Sendable {
   }
 
   public static let limit = 10_000_000
+  public static let largeLimit = 40_000_000
   public let kind: Kind
   public let size: Int
-  private let digest: Data
+  let digest: Data
   public var requiresApp: Bool { size > 1_000_000 }
   private let suffix: String?
 
@@ -48,17 +49,14 @@ public struct AttachmentInfo: Codable, Sendable {
     data.count == size && Data(SHA256.hash(data: data)) == digest
   }
 
-  init(kind: Kind, data: Data, suffix: String? = nil) throws {
-    guard !data.isEmpty else { throw CaptureFailure.invalidAttachment }
-    guard data.count <= Self.limit else { throw CaptureFailure.attachmentTooLarge }
+  init(kind: Kind, url: URL, size: Int, digest: Data, suffix: String?) throws {
     if kind == .pdf {
-      guard let provider = CGDataProvider(data: data as CFData),
-        let document = CGPDFDocument(provider), document.numberOfPages > 0
+      guard let document = CGPDFDocument(url as CFURL), document.numberOfPages > 0
       else {
         throw CaptureFailure.invalidAttachment
       }
     } else if kind != .file {
-      guard let image = CGImageSourceCreateWithData(data as CFData, nil),
+      guard let image = CGImageSourceCreateWithURL(url as CFURL, nil),
         let type = CGImageSourceGetType(image), type as String == kind.type.identifier,
         CGImageSourceGetCount(image) > 0, CGImageSourceGetStatus(image) == .statusComplete,
         CGImageSourceCopyPropertiesAtIndex(image, 0, nil) != nil
@@ -66,8 +64,8 @@ public struct AttachmentInfo: Codable, Sendable {
     }
     self.kind = kind
     self.suffix = kind == .file ? Self.normalized(suffix) : nil
-    size = data.count
-    digest = Data(SHA256.hash(data: data))
+    self.size = size
+    self.digest = digest
   }
 }
 
@@ -84,45 +82,60 @@ public final class StagedAttachment: Sendable {
 }
 
 extension CaptureQueue {
-  public func stage(_ url: URL, as kind: AttachmentInfo.Kind, fallbackExtension: String? = nil)
-    throws -> StagedAttachment
-  {
-    let data: Data
+  public func stage(
+    _ url: URL, as kind: AttachmentInfo.Kind, fallbackExtension: String? = nil,
+    allowLarge: Bool = false
+  ) throws -> StagedAttachment {
+    let source: FileHandle
+    let size: Int
     do {
       guard url.isFileURL,
         try url.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile == true
       else { throw CaptureFailure.invalidAttachment }
-      let file = try FileHandle(forReadingFrom: url)
-      defer { try? file.close() }
-      let size = try file.seekToEnd()
-      guard size <= AttachmentInfo.limit else { throw CaptureFailure.attachmentTooLarge }
-      try file.seek(toOffset: 0)
-      guard let bytes = try file.read(upToCount: AttachmentInfo.limit + 1), bytes.count == size
-      else {
-        throw CaptureFailure.invalidAttachment
+      source = try FileHandle(forReadingFrom: url)
+      let length = try source.seekToEnd()
+      guard length > 0 else { throw CaptureFailure.invalidAttachment }
+      guard length <= (allowLarge ? AttachmentInfo.largeLimit : AttachmentInfo.limit) else {
+        throw CaptureFailure.attachmentTooLarge
       }
-      data = bytes
-    } catch { throw error as? CaptureFailure ?? .invalidAttachment }
-    let ext = url.pathExtension.isEmpty ? fallbackExtension : url.pathExtension
-    let known = ext.flatMap { UTType(filenameExtension: $0) }.flatMap { type in
-      AttachmentInfo.Kind.allCases.first { $0 != .file && type.conforms(to: $0.type) }
+      size = Int(length)
+      try source.seek(toOffset: 0)
+    } catch let failure as CaptureFailure { throw failure } catch {
+      throw CaptureFailure.invalidAttachment
     }
-    let info = try AttachmentInfo(
-      kind: kind == .file ? known ?? .file : kind, data: data, suffix: ext)
+    defer { try? source.close() }
     let target = directory.appending(path: UUID().uuidString + ".draft")
+    let digest: Data
     do {
-      try locked { try persist(data, at: target) }
+      try locked { try persist(Data(), at: target) }
+      let output = try FileHandle(forWritingTo: target)
+      defer { try? output.close() }
+      digest = try AttachmentInfo.copyChunks(source, size: size) {
+        try output.write(contentsOf: $0)
+      }
+      try output.synchronize()
+    } catch {
+      try? FileManager.default.removeItem(at: target)
+      try Task.checkCancellation()
+      throw error as? CaptureFailure ?? .storage
+    }
+    do {
+      try Task.checkCancellation()
+      let ext = url.pathExtension.isEmpty ? fallbackExtension : url.pathExtension
+      let known = ext.flatMap { UTType(filenameExtension: $0) }.flatMap { type in
+        AttachmentInfo.Kind.allCases.first { $0 != .file && type.conforms(to: $0.type) }
+      }
+      let info = try AttachmentInfo(
+        kind: kind == .file ? known ?? .file : kind,
+        url: target, size: size, digest: digest, suffix: ext)
       return StagedAttachment(info: info, url: target)
-    } catch { throw CaptureFailure.storage }
+    } catch {
+      try? FileManager.default.removeItem(at: target)
+      throw error
+    }
   }
 
   func payload(_ id: UUID) -> URL { directory.appending(path: id.uuidString + ".blob") }
-
-  func localFile(_ id: UUID, matching info: AttachmentInfo) throws -> Data {
-    guard let data = try? Data(contentsOf: payload(id), options: .mappedIfSafe), info.matches(data)
-    else { throw CaptureFailure.missingAttachment }
-    return data
-  }
 }
 
 extension CaptureQueue {
@@ -134,7 +147,7 @@ extension CaptureQueue {
     guard manager.fileExists(atPath: directory.path) else { return }
     let urls = try manager.contentsOfDirectory(
       at: directory, includingPropertiesForKeys: [.contentModificationDateKey])
-    for url in urls where url.pathExtension == "draft" || url.pathExtension == "blob" {
+    for url in urls where ["draft", "blob", "upload"].contains(url.pathExtension) {
       guard url.lastPathComponent != active?.url.lastPathComponent,
         let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
         let date = try? url.resourceValues(forKeys: [.contentModificationDateKey])

@@ -365,3 +365,166 @@ extension AttachmentTests {
         == "inbox/assets/\(note.id.uuidString.lowercased()).bin")
   }
 }
+
+extension AttachmentTests {
+  @Test(arguments: [196607, 196608, 196609])
+  func encodedFileUsesExactBytesAndCleansUp(size: Int) async throws {
+    defer { clean() }
+    let bytes = sample + Data(repeating: 255, count: size - sample.count)
+    let note = try enqueue(bytes)
+    let asset = path(note)
+    _ = await deliver(note.id)
+    #expect(await server.content[asset] == bytes)
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: folder.path).allSatisfy {
+        !$0.hasSuffix(".upload")
+      })
+  }
+
+  @Test func changedPayloadCannotBeUploaded() async throws {
+    defer { clean() }
+    let note = try enqueue()
+    try Data(count: sample.count).write(to: queue.payload(note.id))
+    #expect(await deliver(note.id) == .failed(.missingAttachment))
+    #expect(await server.writes.isEmpty)
+    #expect(try queue.read(note.id).bytes == note.bytes)
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: folder.path).allSatisfy {
+        !$0.hasSuffix(".upload")
+      })
+  }
+
+  @Test func renewalProtectsActiveTransferOnly() throws {
+    defer { clean() }
+    let note = try enqueue()
+    let now = Date(timeIntervalSince1970: 1_000)
+    let owner = try #require(try queue.claim(note.id, now: now))
+    try queue.renew(owner, now: now.addingTimeInterval(60))
+    #expect(try queue.claim(note.id, now: now.addingTimeInterval(121)) == nil)
+    let next = try #require(try queue.claim(note.id, now: now.addingTimeInterval(181)))
+    #expect(throws: CancellationError.self) {
+      try queue.renew(owner, now: now.addingTimeInterval(182))
+    }
+    #expect(try queue.read(note.id).owner == next.owner)
+  }
+}
+
+extension AttachmentTests {
+  @Test func optInLargeFileBoundaries() throws {
+    defer { clean() }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let url = folder.appending(path: "data.csv")
+    try Data().write(to: url)
+    let handle = try FileHandle(forWritingTo: url)
+    defer { try? handle.close() }
+    for count in [10_000_001, 39_999_999, 40_000_000, 40_000_001] {
+      try handle.truncate(atOffset: UInt64(count))
+      #expect(throws: CaptureFailure.attachmentTooLarge) { try queue.stage(url, as: .file) }
+      if count > 40_000_000 {
+        #expect(throws: CaptureFailure.attachmentTooLarge) {
+          try queue.stage(url, as: .file, allowLarge: true)
+        }
+      } else {
+        let file = try queue.stage(url, as: .file, allowLarge: true)
+        #expect(file.info.size == count)
+        if count == 40_000_000 {
+          let body = try file.info.makeUpload(from: file.url, branch: "main")
+          let length = try #require(try body.resourceValues(forKeys: [.fileSizeKey]).fileSize)
+          #expect(length > 53_333_336 && length < 53_333_500)
+        }
+      }
+    }
+  }
+
+  @Test func queuedLargeFileCanFinishWithDefaultLimit() async throws {
+    defer { clean() }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let url = folder.appending(path: "data.csv")
+    let bytes = Data(count: 10_000_001)
+    try bytes.write(to: url)
+    let file = try queue.stage(url, as: .file, allowLarge: true)
+    let note = try InboxNote(capture: Capture(attachment: file), repository: repo)
+    try queue.enqueue(note)
+    let asset = try #require(try queue.read(note.id).attachmentPath)
+    await server.lose(asset)
+    #expect(await deliver(note.id) == .unconfirmed)
+    #expect(throws: CaptureFailure.attachmentTooLarge) { try queue.stage(url, as: .file) }
+    _ = await deliver(note.id)
+    #expect(await server.writes == [asset, note.path])
+    #expect(await server.content[asset] == bytes)
+    #expect(try queue.read(note.id).state == .saved)
+  }
+
+  @Test func streamingComparisonAndEscapedBranch() async throws {
+    defer { clean() }
+    let bytes = sample + Data(count: 70_000)
+    let file = try stage(bytes)
+    let body = try file.info.makeUpload(from: file.url, branch: "one/\"two")
+    let fields = try JSONDecoder().decode([String: String].self, from: Data(contentsOf: body))
+    #expect(fields["branch"] == "one/\"two")
+    #expect(fields["sha"] == nil)
+    #expect(fields["content"] == bytes.base64EncodedString())
+    func stream(_ data: Data) -> AsyncStream<UInt8> {
+      AsyncStream { sender in
+        for byte in data { sender.yield(byte) }
+        sender.finish()
+      }
+    }
+    #expect(try await file.info.matchesStream(stream(bytes)))
+    #expect(try await !file.info.matchesStream(stream(bytes + Data([0]))))
+    #expect(try await !file.info.matchesStream(stream(Data(count: bytes.count))))
+    #expect(try await !file.info.matchesStream(stream(bytes.dropLast())))
+  }
+}
+
+extension AttachmentTests {
+  @Test func cancelledShortStreamIsNotAConflict() async throws {
+    defer { clean() }
+    let info = try stage().info
+    let task = Task {
+      let (stream, continuation) = AsyncStream<UInt8>.makeStream()
+      continuation.yield(0)
+      continuation.finish()
+      withUnsafeCurrentTask { $0?.cancel() }
+      return try await info.matchesStream(stream)
+    }
+    await #expect(throws: CancellationError.self) { try await task.value }
+  }
+
+  @Test func cancellationAfterAssetWriteCanResume() async throws {
+    defer { clean() }
+    let note = try enqueue()
+    let client = GitHubClient { [server] request in
+      let result = try await server.respond(request)
+      if request.httpMethod == "PUT" {
+        withUnsafeCurrentTask { $0?.cancel() }
+        try Task.checkCancellation()
+      }
+      return result
+    }
+    let outcome = await queue.deliver(note.id, client: client) {
+      GitHubAccount(repository: repo, token: "fixture")
+    }
+    #expect(outcome == .unconfirmed)
+    #expect(await server.writes == [path(note)])
+    #expect(try Data(contentsOf: queue.payload(note.id)) == sample)
+    #expect(
+      try FileManager.default.contentsOfDirectory(atPath: folder.path).allSatisfy {
+        !$0.hasSuffix(".upload")
+      })
+    _ = await deliver(note.id)
+    #expect(await server.writes == [path(note), note.path])
+    #expect(try queue.read(note.id).state == .saved)
+  }
+
+  @Test func interruptedVerificationKeepsPayload() async throws {
+    defer { clean() }
+    let file = try stage()
+    let stream = AsyncThrowingStream<UInt8, Error> { continuation in
+      continuation.yield(0)
+      continuation.finish(throwing: URLError(.networkConnectionLost))
+    }
+    await #expect(throws: URLError.self) { try await file.info.matchesStream(stream) }
+    #expect(try Data(contentsOf: file.url) == sample)
+  }
+}

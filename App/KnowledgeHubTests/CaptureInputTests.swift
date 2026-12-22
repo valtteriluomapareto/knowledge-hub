@@ -238,3 +238,39 @@ extension CaptureInputTests {
     #expect(try await ShareInput.capture([text]).text == "Selected")
   }
 }
+
+extension CaptureInputTests {
+  @Test func largeFilesRequireAppOptIn() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let queue = CaptureQueue(directory: dir)
+    let url = dir.appending(path: "large.png")
+    let png = try #require(
+      Data(
+        base64Encoded:
+          "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
+      ))
+    try png.write(to: url)
+    let handle = try FileHandle(forWritingTo: url)
+    try handle.truncate(atOffset: 10_000_001)
+    try handle.close()
+    await #expect(throws: CaptureFailure.attachmentTooLarge) {
+      try await AttachmentPicker.stage(url, queue: queue)
+    }
+    let attachment = try await AttachmentPicker.stage(url, queue: queue, allowLarge: true)
+    #expect(attachment.info.size == 10_000_001)
+    let provider = NSItemProvider()
+    provider.registerFileRepresentation(
+      forTypeIdentifier: UTType.png.identifier, fileOptions: [], visibility: .all
+    ) { done in
+      done(url, false, nil)
+      return nil
+    }
+    await #expect(throws: CaptureFailure.attachmentTooLarge) {
+      try await ShareInput.capture([provider], queue: queue)
+    }
+    let photo = try await ShareInput.capture([provider], queue: queue, allowLarge: true)
+    #expect(photo.attachment?.info.size == 10_000_001)
+  }
+}

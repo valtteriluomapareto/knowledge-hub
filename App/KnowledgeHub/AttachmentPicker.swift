@@ -4,6 +4,8 @@ import SwiftUI
 import UniformTypeIdentifiers
 
 struct AttachmentPicker: ViewModifier {
+  static let largeFilesKey = "allowLargeAttachments"
+  @AppStorage(AttachmentPicker.largeFilesKey) private var allowLarge = false
   let editor: CaptureEditor
   @Binding var showingSources: Bool
   @State private var photos = false
@@ -21,7 +23,8 @@ struct AttachmentPicker: ViewModifier {
           photos = false
           guard let provider else { return }
           load { queue in
-            let draft = try await ShareInput.capture([provider], queue: queue)
+            let draft = try await ShareInput.capture(
+              [provider], queue: queue, allowLarge: allowLarge)
             guard let file = draft.attachment else { throw CaptureFailure.invalidAttachment }
             return file
           }
@@ -32,7 +35,7 @@ struct AttachmentPicker: ViewModifier {
       ) { result in
         load { queue in
           let url = try result.get()
-          return try await Self.stage(url, queue: queue)
+          return try await Self.stage(url, queue: queue, allowLarge: allowLarge)
         }
       }
       .alert(
@@ -43,7 +46,14 @@ struct AttachmentPicker: ViewModifier {
       ) {
         Button("OK") { failure = nil }
       } message: {
-        Text(failure?.message ?? "")
+        if failure == .attachmentTooLarge {
+          Text(
+            allowLarge
+              ? "Choose a file up to 40 MB."
+              : "Choose a file up to 10 MB, or allow files up to 40 MB in Settings.")
+        } else {
+          Text(failure?.message ?? "")
+        }
       }
   }
 
@@ -65,10 +75,12 @@ struct AttachmentPicker: ViewModifier {
     }
   }
 
-  nonisolated static func stage(_ url: URL, queue: CaptureQueue) async throws -> StagedAttachment {
+  nonisolated static func stage(_ url: URL, queue: CaptureQueue, allowLarge: Bool = false)
+    async throws -> StagedAttachment
+  {
     let scoped = url.startAccessingSecurityScopedResource()
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-    return try queue.stage(url, as: .file)
+    return try queue.stage(url, as: .file, allowLarge: allowLarge)
   }
 }
 

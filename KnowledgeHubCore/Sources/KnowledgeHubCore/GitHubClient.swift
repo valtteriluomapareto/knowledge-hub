@@ -15,6 +15,7 @@ public struct GitHubClient: Sendable {
     let status: Int
     let data: Data
     let hasNext: Bool
+    var verified: Bool?
 
     init(status: Int, data: Data, hasNext: Bool = false) {
       self.status = status
@@ -32,13 +33,28 @@ public struct GitHubClient: Sendable {
   }
 
   typealias Transport = @Sendable (URLRequest) async throws -> Response
-  private let transport: @Sendable (URLRequest, Int?) async throws -> Response
+  private enum Transfer: Sendable {
+    case upload(URL)
+    case verify(AttachmentInfo)
+  }
+  private let transport: @Sendable (URLRequest, Transfer?) async throws -> Response
 
-  private func send(_ request: URLRequest, limit: Int? = nil) async throws -> Response {
-    try await transport(request, limit)
+  private func send(_ request: URLRequest, transfer: Transfer? = nil) async throws -> Response {
+    try await transport(request, transfer)
   }
 
-  init(send: @escaping Transport) { self.transport = { request, _ in try await send(request) } }
+  // Only test transports and simulated fixtures materialize entire synthetic requests.
+  init(send: @escaping Transport) {
+    self.transport = { request, transfer in
+      var request = request
+      if case .upload(let file) = transfer { request.httpBody = try Data(contentsOf: file) }
+      var reply = try await send(request)
+      if case .verify(let info) = transfer, reply.status == 200 {
+        reply.verified = info.matches(reply.data)
+      }
+      return reply
+    }
+  }
 
   #if DEBUG && targetEnvironment(simulator)
     public static func simulated(
@@ -58,32 +74,35 @@ public struct GitHubClient: Sendable {
     config.urlCredentialStorage = nil
     config.timeoutIntervalForResource = 30
     let session = URLSession(configuration: config)
-    transport = { request, limit in
+    config.timeoutIntervalForResource = 900
+    let transfers = URLSession(configuration: config)
+    transport = { request, transfer in
       let data: Data
       let response: URLResponse
-      if let limit {
-        // A replaced remote file may be arbitrarily large. Never buffer more than the cap.
-        let (bytes, metadata) = try await session.bytes(for: request, delegate: BlockRedirects())
+      var verified: Bool?
+      switch transfer {
+      case .verify(let info):
+        let (bytes, metadata) = try await transfers.bytes(for: request, delegate: BlockRedirects())
+        defer { bytes.task.cancel() }
         response = metadata
-        var buffer = Data()
-        buffer.reserveCapacity(limit + 1)
-        for try await byte in bytes {
-          buffer.append(byte)
-          if buffer.count > limit {
-            bytes.task.cancel()
-            break
-          }
+        data = Data()
+        if (metadata as? HTTPURLResponse)?.statusCode == 200 {
+          verified = try await info.matchesStream(bytes)
         }
-        data = buffer
-      } else {
+      case .upload(let file):
+        (data, response) = try await transfers.upload(
+          for: request, fromFile: file, delegate: BlockRedirects())
+      case nil:
         (data, response) = try await session.data(for: request, delegate: BlockRedirects())
       }
       guard let response = response as? HTTPURLResponse, response.url == request.url else {
         throw CaptureFailure.unavailable
       }
-      return Response(
+      var reply = Response(
         status: response.statusCode, data: data,
         hasNext: Response.hasNextPage(response.value(forHTTPHeaderField: "Link")))
+      reply.verified = verified
+      return reply
     }
   }
 
@@ -308,7 +327,7 @@ extension GitHubClient {
   /// Only a matching raw read permits the note to be published, including after a 201.
   func ensureAttachment(
     _ info: AttachmentInfo, path: String, repository: Repository,
-    account: GitHubAccount, local: () throws -> Data,
+    account: GitHubAccount, local: URL,
     beforeWrite: @Sendable () async throws -> Void
   ) async throws -> SaveOutcome? {
     guard repository == account.repository else { throw CaptureFailure.destinationChanged }
@@ -321,15 +340,19 @@ extension GitHubClient {
     func inspectFile() async throws -> Inspection {
       try Task.checkCancellation()
       let response: Response
-      do { response = try await send(query, limit: info.size) } catch { return .unknown }
+      do { response = try await send(query, transfer: .verify(info)) } catch { return .unknown }
+      try Task.checkCancellation()
       switch response.status {
-      case 200: return info.matches(response.data) ? .matches : .different
+      case 200:
+        guard let verified = response.verified else { return .unknown }
+        return verified ? .matches : .different
       case 404: return .missing
       case 401, 403, 429, 300..<400: throw Self.failure(for: response.status)
       default: return .unknown
       }
     }
 
+    try await beforeWrite()
     switch try await inspectFile() {
     case .matches: return nil
     case .different: return .conflict
@@ -340,19 +363,25 @@ extension GitHubClient {
     var put = try request(for: repository.fullName, token: token, path: "/contents/" + path)
     put.httpMethod = "PUT"
     put.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    put.httpBody = try JSONEncoder().encode([
-      "branch": repository.branch, "message": "Save inbox attachment",
-      "content": try local().base64EncodedString(),
-    ])
-    _ = try await connect(repository: repository, token: token)
-    try await beforeWrite()
+    let status: Int?
+    do {
+      let body = try info.makeUpload(from: local, branch: repository.branch)
+      defer { try? FileManager.default.removeItem(at: body) }
+      try await beforeWrite()
+      _ = try await connect(repository: repository, token: token)
+      try await beforeWrite()
+      try Task.checkCancellation()
+      status = try? await send(put, transfer: .upload(body)).status
+    }
     try Task.checkCancellation()
-    let status = try? await send(put).status
     if let status, (300..<500).contains(status), ![408, 409, 422].contains(status) {
       return .failed(Self.failure(for: status))
     }
     let verification: Inspection
-    do { verification = try await inspectFile() } catch let error as CaptureFailure {
+    do {
+      try await beforeWrite()
+      verification = try await inspectFile()
+    } catch let error as CaptureFailure {
       throw UnverifiedWrite(reason: error)
     }
     switch verification {

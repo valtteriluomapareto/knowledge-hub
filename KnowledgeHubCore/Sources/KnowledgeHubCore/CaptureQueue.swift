@@ -113,15 +113,17 @@ public struct CaptureQueue: Sendable {
   }
 
   public func enqueue(_ note: InboxNote) throws {
+    if let attachment = note.attachment {
+      guard try attachment.info.matchesFile(attachment.url) else { throw CaptureFailure.storage }
+    }
     try locked {
       try Task.checkCancellation()
       guard !FileManager.default.fileExists(atPath: file(note.id).path) else {
         throw CaptureFailure.storage
       }
       if let attachment = note.attachment {
-        let copy = try Data(contentsOf: attachment.url, options: .mappedIfSafe)
-        guard attachment.info.matches(copy) else { throw CaptureFailure.storage }
-        try persist(copy, at: payload(note.id))
+        // The protected draft and payload share a directory. Keep the draft until commit.
+        try FileManager.default.linkItem(at: attachment.url, to: payload(note.id))
       }
       do {
         try write(
@@ -177,16 +179,24 @@ public struct CaptureQueue: Sendable {
     }
   }
 
-  private func renew(_ claim: QueueEntry, verified: Bool? = nil, uncertain: Bool = false) throws {
-    try locked {
-      var current = try read(claim.id)
-      guard current.owner == claim.owner, !current.isDue(at: Date()) else {
-        throw CancellationError()
+  func renew(
+    _ claim: QueueEntry, now: Date = Date(), verified: Bool? = nil, uncertain: Bool = false
+  ) throws {
+    do {
+      try locked {
+        var current = try read(claim.id)
+        guard current.owner == claim.owner, !current.isDue(at: now) else {
+          throw CancellationError()
+        }
+        if let verified { current.attachmentVerified = verified }
+        if uncertain { current.uncertain = true }
+        current.nextAttempt = now.addingTimeInterval(120)
+        try write(current)
       }
-      if let verified { current.attachmentVerified = verified }
-      if uncertain { current.uncertain = true }
-      current.nextAttempt = Date().addingTimeInterval(120)
-      try write(current)
+    } catch is CancellationError {
+      throw CancellationError()
+    } catch {
+      throw CaptureFailure.uploadStorage
     }
   }
 
@@ -211,11 +221,35 @@ public struct CaptureQueue: Sendable {
       guard let entry = try claim(id, now: Date(), scheduled: scheduled) else {
         return try result(id)
       }
-      let outcome = await upload(entry, client: client, credentials: credentials)
+      let outcome = await deliverClaim(entry, client: client, credentials: credentials)
       guard try finish(entry, outcome: outcome) else { return try result(id) }
       if case .saved = outcome { return outcome }
       return try result(id)
     } catch { return .unconfirmed }
+  }
+
+  // Renew only while the transfer is running. A terminated process still releases its claim in two minutes.
+  private func deliverClaim(
+    _ entry: QueueEntry, client: GitHubClient,
+    credentials: @escaping @Sendable () async throws -> GitHubAccount?
+  ) async -> SaveOutcome {
+    guard entry.attachment != nil else {
+      return await upload(entry, client: client, credentials: credentials)
+    }
+    return await withTaskGroup(of: SaveOutcome.self) { group in
+      group.addTask { await upload(entry, client: client, credentials: credentials) }
+      group.addTask {
+        do {
+          while true {
+            try await Task.sleep(for: .seconds(40))
+            try renew(entry)
+          }
+        } catch { return .unconfirmed }
+      }
+      let outcome = await group.next() ?? .unconfirmed
+      group.cancelAll()
+      return outcome
+    }
   }
 
   private func result(_ id: UUID) throws -> SaveOutcome {
@@ -245,7 +279,7 @@ public struct CaptureQueue: Sendable {
       if let info = entry.attachment, let path = entry.attachmentPath {
         if let stop = try await client.ensureAttachment(
           info, path: path, repository: entry.repository,
-          account: account, local: { try localFile(entry.id, matching: info) },
+          account: account, local: payload(entry.id),
           beforeWrite: authorize)
         {
           return stop

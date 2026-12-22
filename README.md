@@ -27,11 +27,23 @@ Select **Choose from Photos** or **Choose from Files** from the paperclip menu,
 or share from another app. Attach one nonempty regular file, including CSV, ZIP,
 spreadsheets, images and PDFs. If another app shares only a filename, a local
 URL or plain text, use **Choose from Files** to attach the original. Replacing or
-removing the attachment keeps your text and comment. The maximum size is
-10,000,000 bytes. Add a comment if you like. Knowledge Hub keeps the bytes
+removing the attachment keeps your text and comment. The default limit is 10 MB (10,000,000 bytes). Add a comment if you like. Knowledge Hub keeps the bytes
 supplied by the sharing app, including embedded metadata such as location.
 In the share sheet, for files over 1,000,000 bytes tap **Queue on iPhone** and open Knowledge Hub
 to finish uploading. In the app, use **Save to GitHub** for all sizes. This keeps large uploads out of the share extension.
+
+### Large attachments
+
+In **Settings → Allow large attachments**, raise the limit for the app’s
+Photos and Files pickers to **40 MB (40,000,000 bytes)**. The switch is off
+by default. The share sheet always accepts up to 10 MB. For larger files
+use the paperclip inside Knowledge Hub. Turning the switch off leaves
+previously accepted files available for upload and retry.
+
+Keep the app open and unlocked. A 40 MB upload needs about 53 MB of temporary
+space in addition to the local file. Uploading and checking it transfers about
+93 MB before any retries. Large files also increase repository size, and
+repository rules may impose a lower limit.
 
 The file goes to `inbox/assets/<id>.<extension>`. The original name stays out of
 the path. Missing or unusual extensions use `.bin`. Some formats download

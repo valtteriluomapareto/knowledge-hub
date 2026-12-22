@@ -28,7 +28,7 @@ public struct GitHubAccount: Codable, Sendable, CustomStringConvertible,
 
 public enum CaptureFailure: String, Codable, Error, Equatable, Sendable {
   case invalidAttachment, attachmentTooLarge, multipleAttachments, missingAttachment
-  case storage, invalidCapture, tooLarge, invalidSettings, unconfigured, keychain
+  case storage, uploadStorage, invalidCapture, tooLarge, invalidSettings, unconfigured, keychain
   case authentication, accessDenied, unavailable, unsafeDestination, destinationChanged
   case offline, rateLimited, rejected
 }

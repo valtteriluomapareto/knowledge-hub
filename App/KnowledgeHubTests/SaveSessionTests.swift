@@ -127,3 +127,18 @@ extension SaveSessionTests {
     #expect(session.lastError == .unconfigured)
   }
 }
+
+extension SaveSessionTests {
+  @Test func lowSpaceDuringUploadKeepsCommittedID() async throws {
+    var ids = [UUID]()
+    let session = SaveSession { note, recheck in
+      ids.append(note.id)
+      return recheck ? .saved(commit: nil) : .failed(.uploadStorage)
+    }
+    await session.save(Capture(text: "fixture"), to: repo)
+    #expect(session.state == .finished(.failed(.uploadStorage)))
+    await session.retry()
+    #expect(ids.count == 2 && ids.first == ids.last)
+    #expect(session.state == .finished(.saved(commit: nil)))
+  }
+}
