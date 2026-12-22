@@ -105,14 +105,21 @@ public struct GitHubClient: Sendable {
   #endif
 
   public init() {
-    let config = URLSessionConfiguration.ephemeral
+    self.init(configuration: .ephemeral)
+  }
+
+  static func sessions(configuration config: URLSessionConfiguration) -> (URLSession, URLSession) {
     config.urlCache = nil
     config.httpShouldSetCookies = false
     config.urlCredentialStorage = nil
     config.timeoutIntervalForResource = 30
     let session = URLSession(configuration: config)
     config.timeoutIntervalForResource = 900
-    let transfers = URLSession(configuration: config)
+    return (session, URLSession(configuration: config))
+  }
+
+  init(configuration: URLSessionConfiguration) {
+    let (session, transfers) = Self.sessions(configuration: configuration)
     transport = { request, transfer in
       let data: Data
       let response: URLResponse
