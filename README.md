@@ -20,7 +20,8 @@ repository. Open Uplink on your iPhone or start a capture from the share sheet.
 5. From another app tap **Share**, then **Uplink** (look under **More**
    if needed). The GitHub note retains the original shared URL even if you
    edit the body. If prompted to connect first, finish setup in Uplink
-   and share the item again.
+   and share the item again. Uplink checks for a destination before importing a
+   shared file. If the Keychain is locked, unlock your iPhone and tap **Try again**.
 
 <img src="docs/images/new-capture.png" width="270" alt="New capture with link or text, optional comment and a private destination">
 

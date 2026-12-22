@@ -355,6 +355,11 @@ HEIC from Photos and a PDF from Files, each with and without a comment. Compare
 the bytes with the representation the provider returned. Follow the Markdown link
 from GitHub and Obsidian. Try the same filename twice and check for distinct paths.
 
+With no account configured, share a 10 MB file and check that setup appears
+without importing the file. Try a link with an image preview and confirm the URL
+still appears. Check disconnected History in the app. After connecting, share the
+file again and verify normal staging.
+
 Test 999,999, 1,000,000 and 1,000,001 bytes, then 9,999,999, 10,000,000 and
 10,000,001 bytes. Check extension memory at the cap and that large uploads wait for
 the app. During a slow queued upload, open Settings and return. Repeat with
