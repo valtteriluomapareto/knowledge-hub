@@ -89,9 +89,20 @@ enum ShareInput {
 }
 
 extension ShareInput {
+  /// Keep URL and text previews available even before setup. Files require a destination.
+  static func sharedCapture(
+    _ providers: [NSItemProvider], fallback: @autoclosure () -> String? = nil,
+    service: InboxService = .shared
+  ) async throws -> Capture {
+    try await capture(providers, fallback: fallback(), queue: service.queue) {
+      guard try await service.destination() != nil else { throw CaptureFailure.unconfigured }
+    }
+  }
+
   static func capture(
     _ providers: [NSItemProvider], fallback: @autoclosure () -> String? = nil,
-    queue: CaptureQueue? = InboxService.sharedQueue, allowLarge: Bool = false
+    queue: CaptureQueue? = InboxService.sharedQueue, allowLarge: Bool = false,
+    beforeFile: () async throws -> Void = {}
   ) async throws -> Capture {
     // A shared page may include a preview image, even on a separate provider.
     if let link = try await webLink(providers) { return link }
@@ -106,6 +117,7 @@ extension ShareInput {
       // A file URL on its own is neither file bytes nor permission to open a local path.
       guard let type = fileType(provider) else { throw CaptureFailure.invalidAttachment }
       let kind = AttachmentInfo.Kind.allCases.first { type.conforms(to: $0.type) } ?? .file
+      try await beforeFile()
       guard let queue else { throw CaptureFailure.storage }
       try Task.checkCancellation()
       let name = provider.suggestedName
