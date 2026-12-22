@@ -40,6 +40,8 @@ xcodebuild "${project[@]}" -configuration Release -destination 'generic/platform
 app=build/DerivedData/Build/Products/Release-iphoneos/KnowledgeHub.app
 test -s "$app/PlugIns/KnowledgeHubShare.appex/KnowledgeHubShare"
 test -s "$app/Assets.car"
+python3 scripts/version.py --check-app "$app"
+python3 -B scripts/check_privacy.py "$app"
 if ! encryption=$(plutil -extract ITSAppUsesNonExemptEncryption raw -expect bool -o - "$app/Info.plist") ||
   [[ "$encryption" != false ]]; then
   echo "Expected Boolean false for ITSAppUsesNonExemptEncryption in the Release app." >&2
@@ -70,5 +72,6 @@ for binary in "$app/KnowledgeHub" "$app/PlugIns/KnowledgeHubShare.appex/Knowledg
     exit 1
   fi
 done
+python3 -B scripts/listing.py
 python3 -B -m unittest discover -s scripts
 echo "Simulator control boundaries verified."

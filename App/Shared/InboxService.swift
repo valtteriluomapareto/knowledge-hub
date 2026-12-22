@@ -197,7 +197,11 @@ actor InboxService {
     guard !Task.isCancelled else { return }
     if onActivation {
       pendingActivation = true
-      try? queue?.cleanAbandonedFiles(keeping: draft)
+      #if UPLINK_APP
+        try? queue?.cleanAbandonedFiles(keeping: draft) { url in
+          try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
+        }
+      #endif
     }
     guard let (items, unreadable) = try? snapshot() else {
       await report(.unreadable)

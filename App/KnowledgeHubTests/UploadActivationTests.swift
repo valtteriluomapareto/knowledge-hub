@@ -7,6 +7,29 @@ private let repoJSON =
   #"{"id":7,"full_name":"ava/notes","private":true,"visibility":"private","default_branch":"main"}"#
 
 struct UploadActivationTests {
+  @Test func onlyActivationCleansOldFilesAndKeepsTheOpenDraft() async throws {
+    let manager = FileManager.default
+    let folder = manager.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? manager.removeItem(at: folder) }
+    try manager.createDirectory(at: folder, withIntermediateDirectories: true)
+    let queue = CaptureQueue(directory: folder)
+    let orphan = folder.appending(path: UUID().uuidString + ".upload")
+    let bytes = Data("synthetic".utf8)
+    try bytes.write(to: orphan)
+    let draft = try queue.stage(orphan, as: .file)
+    for url in [orphan, draft.url] {
+      try manager.setAttributes(
+        [.modificationDate: Date(timeIntervalSince1970: 1_600_000_000)],
+        ofItemAtPath: url.path)
+    }
+    let service = InboxService(queue: queue)
+    await service.resume(onActivation: false, keeping: draft)
+    #expect(manager.fileExists(atPath: orphan.path))
+    await service.resume(onActivation: true, keeping: draft)
+    #expect(!manager.fileExists(atPath: orphan.path))
+    #expect(try Data(contentsOf: draft.url) == bytes)
+  }
+
   @Test func activationRespectsBackoffAndRestoresPausedCaptures() async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }

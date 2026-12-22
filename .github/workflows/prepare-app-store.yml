@@ -1,0 +1,99 @@
+name: Prepare App Store release
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_number:
+        description: Tested Xcode Cloud build number. Leave blank for validation only.
+        type: string
+        required: false
+        default: ''
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: prepare-app-store
+  cancel-in-progress: false
+
+env:
+  BUNDLE_FROZEN: 'true'
+  FASTLANE_SKIP_UPDATE_CHECK: '1'
+  FASTLANE_OPT_OUT: '1'
+
+jobs:
+  validate:
+    name: Validate release files
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Require main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Check release files and current commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$BUILD_NUMBER" ]]; then
+            scripts/check-release.sh --branch-only
+          else
+            [[ "$BUILD_NUMBER" =~ ^[1-9][0-9]*$ ]] || { echo "::error::Enter a numeric build number."; exit 1; }
+            scripts/check-release.sh
+          fi
+          python3 -B scripts/listing.py
+          (cd scripts && python3 -B -m unittest test_version test_listing test_release_actions)
+      - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1.321.0
+        with:
+          ruby-version: '3.3'
+          bundler: '4.0.9'
+      - name: Test draft preparation offline
+        run: |
+          set -euo pipefail
+          bundle install --jobs 4
+          bundle exec ruby fastlane/test_prepare.rb
+          version=$(python3 -B scripts/version.py)
+          if [[ "$version" != 1.0.0 ]]; then
+            bundle exec ruby -r ./fastlane/prepare -e 'StoreDraft.notes(ARGV.fetch(0))' "$version"
+          fi
+          echo "Validated Uplink $version ($GITHUB_SHA). No Apple writes in this job." >> "$GITHUB_STEP_SUMMARY"
+
+  prepare:
+    name: Prepare draft for tested build ${{ inputs.build_number }}
+    needs: validate
+    if: github.ref == 'refs/heads/main' && inputs.build_number != ''
+    environment: app-store
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: ruby/setup-ruby@95ef2b042f9d7a56d8268cba8559e2842e2ad01b # v1.321.0
+        with:
+          ruby-version: '3.3'
+          bundler: '4.0.9'
+      - name: Recheck the approved commit and locked dependencies
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          scripts/check-release.sh
+          python3 -B scripts/listing.py
+          bundle install --jobs 4
+      - name: Update the editable iOS version and attach the tested build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          BUILD_NUMBER: ${{ inputs.build_number }}
+          ASC_KEY_ID: ${{ secrets.ASC_KEY_ID }}
+          ASC_ISSUER_ID: ${{ secrets.ASC_ISSUER_ID }}
+          ASC_KEY_CONTENT_BASE64: ${{ secrets.ASC_KEY_CONTENT_BASE64 }}
+        run: |
+          set -euo pipefail
+          version=$(python3 -B scripts/version.py)
+          bundle exec ruby fastlane/prepare.rb "$version" "$BUILD_NUMBER"
+          echo "Verified Uplink $version ($BUILD_NUMBER), en-US listing and four screenshots. Check App Review access and submit manually." >> "$GITHUB_STEP_SUMMARY"
