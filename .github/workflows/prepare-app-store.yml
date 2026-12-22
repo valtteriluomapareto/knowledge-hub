@@ -1,0 +1,38 @@
+name: Prepare App Store release
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: prepare-app-store
+  cancel-in-progress: false
+
+jobs:
+  validate:
+    name: Validate release files
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Require main
+        run: test "$GITHUB_REF" = refs/heads/main
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: refs/heads/main
+          persist-credentials: false
+      - name: Reject stale dispatches
+        run: |
+          if [[ "$(git rev-parse HEAD)" != "$GITHUB_SHA" ]]; then
+            echo "::error::main changed. Start a new run for its latest commit."
+            exit 1
+          fi
+      - name: Check the release version, listing and screenshots
+        working-directory: scripts
+        run: |
+          set -euo pipefail
+          python3 -B -m unittest test_version test_listing
+          version=$(python3 -B version.py)
+          python3 -B listing.py
+          echo "Validated Uplink $version ($GITHUB_SHA). No App Store Connect changes." >> "$GITHUB_STEP_SUMMARY"
