@@ -38,11 +38,15 @@ struct RecoveryGuidanceTests {
     let guidance = RecoveryGuidance(
       outcome: result, reason: editor.session.lastError, repository: repo, connected: repo,
       sharing: sharing)
+    let message = try #require(editor.session.announcement?.text)
+    #expect(!message.contains("Example"))
+    #expect(!message.contains(repo.fullName))
     #expect(!editor.protectShareDraft)
     #expect(!guidance.detail.contains("online"))
     if sharing { #expect(guidance.action == .finish) }
     switch status {
     case 401, 403:
+      #expect(message.contains("Couldn’t save"))
       #expect(guidance.action == (sharing ? .finish : .settings(.updateToken)))
       if sharing { #expect(guidance.detail.contains("Update token")) }
     case 404:
@@ -50,6 +54,7 @@ struct RecoveryGuidanceTests {
       #expect(guidance.detail.contains("access"))
       #expect(guidance.action == (sharing ? .finish : .settings(.checkConnection)))
     case 429:
+      #expect(message.contains("Queued"))
       #expect(editor.session.lastError == .rateLimited)
       #expect(!guidance.canRetryOffline)
     default:

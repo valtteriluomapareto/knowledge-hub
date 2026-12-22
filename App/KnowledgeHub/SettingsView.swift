@@ -70,6 +70,7 @@ struct SettingsView: View {
     .onChange(of: scenePhase) { if scenePhase != .active { setup.revealed = false } }
     .disabled(setup.committing)
     .interactiveDismissDisabled(setup.committing)
+    .announceResult(setup.announcement, active: scenePhase == .active && !confirmDisconnect)
     .task { await setup.open(intent) }
     .onDisappear {
       lookup?.cancel()

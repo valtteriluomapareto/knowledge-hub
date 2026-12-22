@@ -110,6 +110,11 @@ struct HistoryView: View {
     } message: {
       Text("Uplink won’t retry this upload. Its local attachment couldn’t be removed yet.")
     }
+    .announceResult(
+      history.announcement,
+      active: phase == .active && selected == nil && !confirmClear && !discardFailed
+        && !cleanupPending
+    )
     .task(id: phase) {
       guard phase == .active else { return }
       while !Task.isCancelled {

@@ -5,6 +5,7 @@ import Observation
 /// Presents one editor attempt. The queue retains committed work across dismissals.
 @MainActor @Observable
 final class SaveSession {
+  private(set) var announcement: ResultAnnouncement?
   enum State: Equatable {
     case ready, saving, finished(SaveOutcome)
   }
@@ -37,13 +38,14 @@ final class SaveSession {
       await run(snapshot, recheck: false)
     } catch {
       // The user can correct validation errors before a snapshot exists.
-      lastError = error as? CaptureFailure ?? .invalidCapture
+      reject(error as? CaptureFailure ?? .invalidCapture)
     }
   }
 
-  func rejectLink(_ reason: CaptureFailure) {
+  func reject(_ reason: CaptureFailure) {
     guard state == .ready else { return }
     lastError = reason
+    announcement = ResultAnnouncement(text: reason.inlineMessage)
   }
 
   func retry() async {
@@ -62,15 +64,7 @@ final class SaveSession {
 
   private func apply(_ entry: QueueEntry) {
     lastError = entry.reason
-    switch entry.state {
-    case .saved: state = .finished(.saved(commit: nil))
-    case .queued: state = .finished(.queued)
-    case .conflicted: state = .finished(.conflict)
-    case .paused, .failed:
-      state = .finished(entry.uncertain ? .unconfirmed : .failed(entry.reason ?? .unavailable))
-    case .unconfirmed: state = .finished(.unconfirmed)
-    case .uploading: break
-    }
+    if let outcome = entry.presentedOutcome { state = .finished(outcome) }
   }
 
   func cancel() {
@@ -83,6 +77,7 @@ final class SaveSession {
     defer { checkingConflict = false }
     let wasUnconfirmed = state == .finished(.unconfirmed)
     lastError = nil
+    announcement = nil
     state = .saving
     let task = Task { [submit] in await submit(note, recheck) }
     active = task
@@ -93,6 +88,16 @@ final class SaveSession {
     }
     guard active == task else { return }
     active = nil
+    // Only explicit attempts speak. The persisted state can differ from the network result.
+    defer {
+      if !Task.isCancelled, !task.isCancelled {
+        if case .finished(let outcome) = state {
+          announcement = ResultAnnouncement(save: outcome)
+        } else if let lastError {
+          announcement = ResultAnnouncement(text: lastError.inlineMessage)
+        }
+      }
+    }
     if !recheck && result == .failed(.storage) {
       self.note = nil
       lastError = .storage
@@ -132,5 +137,18 @@ final class SaveSession {
       }
     }
     state = .finished(result)
+  }
+}
+
+extension QueueEntry {
+  var presentedOutcome: SaveOutcome? {
+    switch state {
+    case .saved: .saved(commit: nil)
+    case .queued: .queued
+    case .conflicted: .conflict
+    case .paused, .failed: uncertain ? .unconfirmed : .failed(reason ?? .unavailable)
+    case .unconfirmed: .unconfirmed
+    case .uploading: nil
+    }
   }
 }

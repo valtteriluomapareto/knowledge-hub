@@ -157,7 +157,7 @@ final class CaptureEditor {
         return
       }
     } catch {
-      session.rejectLink(error as? CaptureFailure ?? .invalidCapture)
+      session.reject(error as? CaptureFailure ?? .invalidCapture)
       return
     }
     await session.save(draft, to: repository)
