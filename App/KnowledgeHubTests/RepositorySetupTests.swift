@@ -240,16 +240,25 @@ extension RepositorySetupTests {
     let service = InboxService(keychain: store, client: client, queue: queue)
     let history = CaptureHistory(service: service)
     let session = SaveSession { _, _ in .unconfirmed }
-    let recovery = Task { await service.resume(onActivation: true) }
+    let editor = CaptureEditor(service: service)
+    let recovery = Task { await editor.resumeUploads(onActivation: true) }
     for await _ in started { break }
+    #expect(editor.uploads.title == "Uploading 1 capture")
+    // A second process can queue another capture while the first PUT is suspended.
+    let other = try InboxNote(capture: Capture(text: "another"), repository: repo)
+    try CaptureQueue(directory: folder).enqueue(other)
+    await editor.resumeUploads(onActivation: false)
+    #expect(editor.uploads.title == "Uploading 1 capture")
+    #expect(editor.uploads.detail == "Keep Uplink open.  1 waiting")
     let retry = Task { await history.retry(note.id, session: session) }
     while !history.retrying.contains(note.id) { await Task.yield() }
     release.finish()
     await recovery.value
+    #expect(editor.uploads.title == "1 capture waiting")
     await retry.value
     #expect(await writes.paths == ["/repos/ava/notes/contents/" + note.path])
-    #expect(history.items.map(\.state) == [.saved])
-    #expect(history.items.first?.id == note.id)
+    #expect(history.items.first { $0.id == note.id }?.state == .saved)
+    #expect(history.items.first { $0.id == other.id }?.state == .queued)
     try await store.remove()
   }
 }

@@ -262,6 +262,22 @@ struct QueueTests {
   let directory = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
   var queue: CaptureQueue { CaptureQueue(directory: directory) }
 
+  @Test func scanKeepsHealthyEntriesWhenAnotherRecordBreaks() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let bad = directory.appending(path: UUID().uuidString + ".plist")
+    try Data().write(to: bad)
+    let snapshot = try queue.snapshot()
+    #expect(snapshot.hasUnreadable)
+    #expect(snapshot.entries.map(\.id) == [draft.id])
+    #expect(snapshot.entries.first?.bytes == nil)
+    #expect(try queue.entry(draft.id).bytes == nil)
+    #expect(try queue.read(draft.id).bytes == draft.bytes)
+    try FileManager.default.removeItem(at: bad)
+    #expect(try !queue.snapshot().hasUnreadable)
+  }
+
   @Test func offlineRestartRecoversExactDocumentAndKeepsOnlyReceipt() async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let draft = try note()

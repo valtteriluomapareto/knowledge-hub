@@ -97,6 +97,8 @@ extension CaptureInputTests {
     #expect(editor.canSave)
     await editor.save()
     #expect(editor.session.state == .finished(.queued))
+    editor.startOver()
+    #expect(editor.uploads.title == "1 capture waiting")
     let entry = try #require(try queue.entries().first)
     #expect(try Data(contentsOf: queue.payload(entry.id)) == bytes)
     try await store.remove()
@@ -139,6 +141,16 @@ extension CaptureInputTests {
     #expect(entries.map(\.id) == [note.id])
     #expect(entries.first?.state == .queued)
     #expect(try Data(contentsOf: queue.payload(note.id)) == bytes)
+    let app = InboxService(
+      keychain: AccountKeychain(service: "test-\(UUID())"),
+      client: GitHubClient { _ in
+        Issue.record("Missing account should prevent all requests")
+        throw CaptureFailure.unconfigured
+      }, queue: CaptureQueue(directory: folder))
+    let reopened = CaptureEditor(service: app)
+    await reopened.resumeUploads(onActivation: true)
+    #expect(reopened.uploads.title == "1 capture needs attention")
+    #expect(try queue.entry(note.id).state == .paused)
   }
 }
 

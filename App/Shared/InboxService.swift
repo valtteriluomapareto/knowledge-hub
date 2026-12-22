@@ -139,10 +139,32 @@ actor InboxService {
     return try queue.entries()
   }
 
+  func snapshot() throws -> (entries: [QueueEntry], hasUnreadable: Bool) {
+    guard let queue else { throw CaptureFailure.storage }
+    return try queue.snapshot()
+  }
+
+  enum UploadUpdate: Sendable {
+    case scanned([QueueEntry], hasUnreadable: Bool)
+    case starting(UUID)
+    case cleared(UUID)
+    case finished(QueueEntry)
+    case unreadable
+  }
+
   /// A foreground activation may restore access. After that, honor bounded retry dates.
-  func resume(onActivation: Bool, keeping draft: StagedAttachment? = nil) async {
+  func resume(
+    onActivation: Bool, keeping draft: StagedAttachment? = nil,
+    report: @MainActor @Sendable (UploadUpdate) -> Void = { _ in }
+  ) async {
     if onActivation { try? queue?.cleanAbandonedFiles(keeping: draft) }
-    guard let items = try? entries() else { return }
+    guard let (items, unreadable) = try? snapshot() else {
+      await report(.unreadable)
+      return
+    }
+    await report(.scanned(items, hasUnreadable: unreadable))
+    // Refresh counts during long transfers without starting another batch.
+    if !onActivation, !uploads.isEmpty { return }
     for item in items.reversed() {
       guard !Task.isCancelled else { return }
       switch item.state {
@@ -150,7 +172,16 @@ actor InboxService {
       case .paused: if !onActivation { continue }
       default: if !onActivation && !item.isDue(at: Date()) { continue }
       }
+      await report(.starting(item.id))
+      guard !Task.isCancelled else { return }
       _ = await deliver(item.id, scheduled: !onActivation)
+      do {
+        if let latest = try queue?.entry(item.id) { await report(.finished(latest)) }
+      } catch CocoaError.fileReadNoSuchFile {
+        await report(.cleared(item.id))
+      } catch {
+        await report(.unreadable)
+      }
     }
   }
 }

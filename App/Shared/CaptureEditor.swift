@@ -16,6 +16,7 @@ final class CaptureEditor {
   let service: InboxService
   private(set) var loaded = false
   private(set) var hasHistory = false
+  private(set) var uploads = UploadSummary()
   private(set) var picking: UUID?
   struct LinkReview: Identifiable {
     let id = UUID()
@@ -97,6 +98,35 @@ final class CaptureEditor {
     }
   }
 
+  func resumeUploads(onActivation: Bool) async {
+    await service.resume(
+      onActivation: onActivation, keeping: draft.attachment, report: updateUploads)
+  }
+
+  private func updateUploads(_ update: InboxService.UploadUpdate) {
+    guard !Task.isCancelled else { return }
+    switch update {
+    case .scanned(let items, let unreadable):
+      hasHistory = !items.isEmpty || unreadable
+      var summary = UploadSummary()
+      summary.hasUnreadable = unreadable
+      for item in items {
+        summary.update(item.id, state: item.state)
+        if item.id == session.note?.id { session.reconcile(item) }
+      }
+      uploads = summary
+    case .cleared(let id): uploads.update(id, state: .saved)
+    case .starting(let id):
+      uploads.update(id, state: .uploading)
+    case .finished(let item):
+      uploads.update(item.id, state: item.state)
+      session.reconcile(item)
+    case .unreadable:
+      hasHistory = true
+      uploads.hasUnreadable = true
+    }
+  }
+
   func save() async {
     guard canSave, let repository, linkReview == nil, !Task.isCancelled else { return }
     do {
@@ -123,7 +153,15 @@ final class CaptureEditor {
   }
 
   func startOver() {
-    guard case .finished = session.state else { return }
+    guard case .finished(let outcome) = session.state else { return }
+    // A direct save can finish between two scheduling scans.
+    if let id = session.note?.id {
+      switch outcome {
+      case .saved: uploads.update(id, state: .saved)
+      case .queued: uploads.update(id, state: .queued)
+      case .conflict, .failed, .unconfirmed: uploads.update(id, state: .unconfirmed)
+      }
+    }
     session = SaveSession { [service] in await service.submit($0, recheck: $1) }
     draft = Capture()
   }

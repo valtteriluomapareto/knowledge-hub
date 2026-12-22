@@ -16,11 +16,12 @@ final class CaptureHistory {
   func reload(_ session: SaveSession) async {
     defer { loaded = true }
     do {
-      items = try await service.entries()
+      let snapshot = try await service.snapshot()
+      items = snapshot.entries
       if let current = items.first(where: { $0.id == session.note?.id }) {
         session.reconcile(current)
       }
-      failed = false
+      failed = snapshot.hasUnreadable
     } catch { failed = true }
   }
 

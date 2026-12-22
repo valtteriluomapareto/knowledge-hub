@@ -141,20 +141,41 @@ public struct CaptureQueue: Sendable {
     }
   }
 
-  /// A snapshot for scheduling and history. Never retain all note bodies in memory.
+  /// Keep note bodies out of scheduling and History snapshots.
+  public func entry(_ id: UUID) throws -> QueueEntry {
+    var item = try read(id)
+    item.bytes = nil
+    return item
+  }
+
   public func entries() throws -> [QueueEntry] {
-    guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
-    let urls = try FileManager.default.contentsOfDirectory(
-      at: directory, includingPropertiesForKeys: nil)
-    return urls.compactMap { url -> QueueEntry? in
+    try snapshot().entries
+  }
+
+  public func snapshot() throws -> (entries: [QueueEntry], hasUnreadable: Bool) {
+    let urls: [URL]
+    do {
+      urls = try FileManager.default.contentsOfDirectory(
+        at: directory, includingPropertiesForKeys: nil)
+    } catch CocoaError.fileReadNoSuchFile {
+      return ([], false)
+    }
+    var unreadable = false
+    let entries = urls.compactMap { url -> QueueEntry? in
       guard url.pathExtension == "plist",
         let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent)
       else { return nil }
-      // An unreadable record must not strand unrelated captures. Leave it on disk.
-      guard var item = try? read(id) else { return nil }
-      item.bytes = nil
-      return item
+      do {
+        return try entry(id)
+      } catch CocoaError.fileReadNoSuchFile {
+        // Another process may have just cleared a saved receipt.
+        return nil
+      } catch {
+        unreadable = true
+        return nil
+      }
     }.sorted { $0.created > $1.created }
+    return (entries, unreadable)
   }
 
   /// A crashed owner leaves a recoverable record. The lease exceeds one 30s request.
