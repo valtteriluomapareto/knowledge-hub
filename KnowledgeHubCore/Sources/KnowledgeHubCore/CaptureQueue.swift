@@ -276,7 +276,17 @@ public struct CaptureQueue: Sendable {
     do {
       guard let account = try await credentials() else { return .failed(.unconfigured) }
       let client = client.authorizingRequests {
-        guard let latest = try await credentials() else { throw CaptureFailure.unconfigured }
+        let current: GitHubAccount?
+        do {
+          current = try await credentials()
+        } catch is CancellationError {
+          throw CancellationError()
+        } catch let reason as CaptureFailure {
+          throw reason
+        } catch {
+          throw CaptureFailure.keychain
+        }
+        guard let latest = current else { throw CaptureFailure.unconfigured }
         guard latest.repository == entry.repository else { throw CaptureFailure.destinationChanged }
         guard latest.token == account.token else { throw CaptureFailure.authentication }
         try renew(entry)

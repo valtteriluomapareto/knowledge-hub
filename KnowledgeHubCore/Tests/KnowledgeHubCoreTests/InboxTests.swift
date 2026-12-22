@@ -506,7 +506,8 @@ extension InboxTests {
 
 extension QueueTests {
   @Test(
-    arguments: [1, 2, 3, 4], [CaptureFailure.unconfigured, .authentication, .destinationChanged])
+    arguments: [1, 2, 3, 4],
+    [CaptureFailure.unconfigured, .authentication, .destinationChanged, .keychain])
   func authorizationChangesBetweenRetryRequests(after: Int, failure: CaptureFailure) async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let draft = try note()
@@ -521,6 +522,7 @@ extension QueueTests {
     _ = await queue.deliver(draft.id, client: stub.client) {
       guard await stub.requests.count >= after else { return account }
       switch failure {
+      case .keychain: throw CocoaError(.fileReadNoPermission)
       case .authentication: return GitHubAccount(repository: repo, token: "replacement")
       case .destinationChanged:
         return GitHubAccount(
