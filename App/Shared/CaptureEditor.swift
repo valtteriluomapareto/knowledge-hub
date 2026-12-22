@@ -101,10 +101,15 @@ final class CaptureEditor {
   func refresh() async {
     do {
       let current = try await service.destination()
-      let history = current == nil ? (try? await service.entries().isEmpty) == false : false
+      if current == nil {
+        if let snapshot = try? await service.snapshot() {
+          updateUploads(.scanned(snapshot.entries, hasUnreadable: snapshot.hasUnreadable))
+        } else {
+          updateUploads(.unreadable)
+        }
+      }
       guard !Task.isCancelled else { return }
       loaded = true
-      hasHistory = history
       repository = current
       readError = false
     } catch {
@@ -167,6 +172,11 @@ final class CaptureEditor {
     else { return }
     if remove { draft = review.clean }
     await session.save(draft, to: review.destination)
+  }
+
+  func discarded(_ id: UUID) {
+    if session.note?.id == id { startOver() }
+    uploads.update(id, state: .saved)
   }
 
   func startOver() {

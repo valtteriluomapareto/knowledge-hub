@@ -72,11 +72,11 @@ struct SettingsView: View {
       setup.dismiss()
     }
     .alert("Disconnect repository?", isPresented: $confirmDisconnect) {
-      Button("Cancel", role: .cancel) {}
-      Button("Disconnect", role: .destructive) { Task { await setup.disconnect() } }
+      Button("Stay connected", role: .cancel) {}
+      Button("Disconnect from iPhone", role: .destructive) { Task { await setup.disconnect() } }
     } message: {
       Text(
-        "This removes the token from this iPhone. Notes in GitHub and pending captures stay in place."
+        "This removes the token from this iPhone. This does not revoke the token on GitHub. Pending notes and files stay on this iPhone. Reconnecting the original repository automatically resumes eligible uploads. An upload in progress may still finish."
       )
     }
   }

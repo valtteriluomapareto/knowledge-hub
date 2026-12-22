@@ -282,6 +282,12 @@ down. Confirm edits and active saves block the swipe, Close still asks before
 discarding, and only the unqueued draft disappears on dismissal. Confirm queued
 payloads survive. Include the sensitive-link preview and a failed local save.
 
+Queue a file offline, disconnect and relaunch. Check that History remains
+reachable. Reconnect to a different repository and confirm no capture moves.
+Reconnect to the original destination and verify eligible retries resume. Try
+Keep and Discard on an unsent capture. Confirm active, uncertain and partial
+uploads have no discard option and remote files remain unchanged.
+
 Check that Close warns before losing edits, that updating the token starts masked
 after Back, and that setup preserves a draft. With a slow connection, go back
 during discovery and check that late results do not reopen the picker. Try an

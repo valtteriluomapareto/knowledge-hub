@@ -118,10 +118,17 @@ struct CaptureView: View {
     VStack(spacing: 16) {
       Image("Drive").resizable().frame(width: 128, height: 128).accessibilityHidden(true)
       Brand(display: true).accessibilityAddTraits(.isHeader)
-      Text("Save links, notes and files to your\nprivate GitHub repository.")
-        .foregroundStyle(Hub.muted).multilineTextAlignment(.center).frame(maxWidth: 324)
+      Text(
+        editor.uploads.title != nil
+          ? "Connect your private repository to resume matching captures."
+          : "Save links, notes and files to your\nprivate GitHub repository."
+      )
+      .foregroundStyle(Hub.muted).multilineTextAlignment(.center).frame(maxWidth: 324)
     }.frame(maxWidth: .infinity)
     Spacer(minLength: 24)
+    if let history, editor.uploads.title != nil {
+      UploadStatusButton(summary: editor.uploads, openHistory: history).padding(.bottom, 12)
+    }
     MainAction(title: "Connect to GitHub", action: connect)
   }
 

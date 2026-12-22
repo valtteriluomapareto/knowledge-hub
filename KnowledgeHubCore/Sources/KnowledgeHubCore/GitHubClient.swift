@@ -63,10 +63,10 @@ public struct GitHubClient: Sendable {
   }
   private let transport: @Sendable (URLRequest, Transfer?) async throws -> Response
 
-  private var authorize: (@Sendable () async throws -> Void)?
+  private var authorize: (@Sendable (Bool) async throws -> Void)?
 
   /// The queue scopes a client to one claim so reads and writes share the same gate.
-  func authorizingRequests(_ check: @escaping @Sendable () async throws -> Void) -> Self {
+  func authorizingRequests(_ check: @escaping @Sendable (Bool) async throws -> Void) -> Self {
     var copy = self
     copy.authorize = check
     return copy
@@ -75,7 +75,7 @@ public struct GitHubClient: Sendable {
   /// A missing response leaves a PUT uncertain. A failed gate never dispatches it.
   private func send(_ request: URLRequest, transfer: Transfer? = nil) async throws -> Response? {
     try Task.checkCancellation()
-    try await authorize?()
+    try await authorize?(request.httpMethod == "PUT")
     try Task.checkCancellation()
     return try? await transport(request, transfer)
   }
