@@ -94,7 +94,9 @@ different file. Switching repositories won’t redirect pending notes. Restore t
 original destination to resume them. Disconnecting removes the credential and
 keeps pending work. A request already in flight may still reach GitHub.
 Uplink checks the current destination and token before each follow-up request,
-including reads that confirm a previous upload.
+including reads that confirm a previous upload. If GitHub reports a rate limit,
+Uplink waits a minute before automatically retrying. A permission failure pauses
+the upload. Check repository access before retrying.
 
 The app and extension share protected, backup-excluded App Group storage. Tokens
 stay in the device-only Keychain. Confirmed notes leave a local receipt containing
