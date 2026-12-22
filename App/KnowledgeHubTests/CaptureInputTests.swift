@@ -277,3 +277,24 @@ extension CaptureInputTests {
     #expect(photo.attachment?.info.size == 10_000_001)
   }
 }
+
+extension CaptureInputTests {
+  @Test func rejectedWebURLCannotBecomeTitleOrPreview() async throws {
+    let url = try #require(URL(string: "https://person@example.org/page"))
+    let provider = NSItemProvider(object: url as NSURL)
+    provider.registerDataRepresentation(
+      forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all
+    ) { done in
+      done(Data("Title".utf8), nil)
+      return nil
+    }
+    let image = NSItemProvider(item: Data() as NSData, typeIdentifier: "public.png")
+    for providers in [
+      [provider], [provider, image], [NSItemProvider(object: url.absoluteString as NSString)], [],
+    ] {
+      await #expect(throws: CaptureFailure.linkCredentials) {
+        try await ShareInput.capture(providers, fallback: url.absoluteString, queue: nil)
+      }
+    }
+  }
+}

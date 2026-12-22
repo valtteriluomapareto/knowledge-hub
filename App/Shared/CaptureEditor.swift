@@ -17,6 +17,13 @@ final class CaptureEditor {
   private(set) var loaded = false
   private(set) var hasHistory = false
   private(set) var picking: UUID?
+  struct LinkReview: Identifiable {
+    let id = UUID()
+    let original: Capture
+    let clean: Capture
+    let destination: Repository
+  }
+  var linkReview: LinkReview?
 
   var needsSetup: Bool {
     loaded && !readError && repository == nil && session.state == .ready && !edited
@@ -26,8 +33,9 @@ final class CaptureEditor {
   var offersCopy: Bool {
     guard draft.attachment == nil else { return false }
     switch session.state {
-    case .ready: return session.lastError != nil
-    case .finished(.failed), .finished(.unconfirmed), .finished(.conflict): return true
+    case .ready where session.lastError != nil, .finished(.failed), .finished(.unconfirmed),
+      .finished(.conflict):
+      return (try? draft.validateLinkCredentials()) != nil
     default: return false
     }
   }
@@ -90,8 +98,28 @@ final class CaptureEditor {
   }
 
   func save() async {
-    guard canSave, let repository else { return }
+    guard canSave, let repository, linkReview == nil, !Task.isCancelled else { return }
+    do {
+      if let clean = try draft.cleaningSensitiveLinks() {
+        linkReview = LinkReview(original: draft, clean: clean, destination: repository)
+        return
+      }
+    } catch {
+      session.rejectLink(error as? CaptureFailure ?? .invalidCapture)
+      return
+    }
     await session.save(draft, to: repository)
+  }
+
+  func resolve(_ review: LinkReview, remove: Bool) async {
+    guard review.id == linkReview?.id else { return }
+    linkReview = nil
+    guard !Task.isCancelled, canSave, repository == review.destination,
+      draft.text == review.original.text, draft.comment == review.original.comment,
+      draft.sourceURL == review.original.sourceURL, draft.attachment === review.original.attachment
+    else { return }
+    if remove { draft = review.clean }
+    await session.save(draft, to: review.destination)
   }
 
   func startOver() {

@@ -32,6 +32,11 @@ final class SaveSession {
     }
   }
 
+  func rejectLink(_ reason: CaptureFailure) {
+    guard state == .ready else { return }
+    lastError = reason
+  }
+
   func retry() async {
     guard let note, !Task.isCancelled else { return }
     switch state {

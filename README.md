@@ -23,6 +23,19 @@ repository. Open Uplink on your iPhone or start a capture from the share sheet.
 
 <img src="docs/images/new-capture.png" width="270" alt="New capture with link or text, optional comment and a private destination">
 
+## Private links
+
+Uplink rejects standalone HTTP and HTTPS links containing a username or password.
+Before saving a link with common token, signature or access-code parameters or
+a potentially private fragment, Uplink shows a preview with those details removed.
+Review the edited text and the original source. Remove the details, keep the
+original explicitly, or cancel to continue editing. Removing details may break a
+link. Saving the original can leave those details in Git history.
+
+This check covers standalone links in the body and comment, the shared source
+and exact copies of that source in prose. Review other text and files yourself.
+Offline retries use the version you chose.
+
 ## Photos and documents
 
 Select **Choose from Photos** or **Choose from Files** from the paperclip menu,

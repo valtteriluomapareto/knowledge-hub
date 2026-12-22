@@ -35,7 +35,9 @@ struct CaptureView: View {
       let inlineDestination = typeSize.isAccessibilitySize || proxy.size.height < 300
       VStack(spacing: 0) {
         HubPage {
-          if !editor.loaded {
+          if let review = editor.linkReview {
+            reviewLinks(review)
+          } else if !editor.loaded {
             Spacer()
             ProgressView().frame(maxWidth: .infinity)
             Spacer()
@@ -63,7 +65,7 @@ struct CaptureView: View {
             }
           }
         }
-        if composing {
+        if composing && editor.linkReview == nil {
           VStack(spacing: editing == nil ? 12 : 0) {
             HubRule()
             if !inlineDestination { destination(compact: editing != nil).lineLimit(1) }
@@ -295,6 +297,33 @@ struct CaptureView: View {
         systemImage: "xmark.circle"
       ).font(.subheadline).foregroundStyle(Hub.error)
     }
+  }
+
+  private func reviewLinks(_ review: CaptureEditor.LinkReview) -> some View {
+    VStack(alignment: .leading, spacing: 16) {
+      Label("Review private link details", systemImage: "lock.shield")
+        .font(.title2.bold()).accessibilityAddTraits(.isHeader)
+      Text(
+        "This link may grant access. GitHub keeps saved details in its history. Removing them may stop the link from working."
+      )
+      .foregroundStyle(Hub.muted)
+      VStack(alignment: .leading, spacing: 8) {
+        Text("After removal").font(.headline)
+        if let source = review.clean.sourceURL, source.absoluteString != review.clean.text {
+          Text("Source").font(.subheadline.bold())
+          Text(verbatim: source.absoluteString)
+        }
+        Text(verbatim: review.clean.markdown)
+      }.font(.subheadline).frame(maxWidth: .infinity, alignment: .leading).hubPanel()
+      RepositoryLabel(repository: review.destination)
+      MainAction(title: queueOnly ? "Remove details and queue" : "Remove details and save") {
+        operation = Task { await editor.resolve(review, remove: true) }
+      }
+      Button(queueOnly ? "Queue original" : "Save original", role: .destructive) {
+        operation = Task { await editor.resolve(review, remove: false) }
+      }.frame(maxWidth: .infinity, minHeight: 44)
+      Button("Cancel") { editor.linkReview = nil }.frame(maxWidth: .infinity, minHeight: 44)
+    }.padding(.vertical, 20)
   }
 
   @ViewBuilder private var saveAction: some View {
