@@ -20,7 +20,8 @@ struct CaptureView: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   private var composing: Bool {
-    editor.loaded && !editor.needsSetup && (editor.session.state == .ready || saving)
+    editor.loaded && !editor.needsSetup && !editor.session.checkingConflict
+      && (editor.session.state == .ready || saving)
   }
 
   private var title: String {
@@ -49,6 +50,8 @@ struct CaptureView: View {
               shareSetup
             } else {
               switch editor.session.state {
+              case .saving where editor.session.checkingConflict: conflict
+              case .finished(.conflict): conflict
               case .ready, .saving:
                 if !sharing, !saving, let history, editor.uploads.title != nil {
                   UploadStatusButton(summary: editor.uploads, openHistory: history)
@@ -434,22 +437,70 @@ struct CaptureView: View {
     }
   }
 
+  @ViewBuilder private var conflict: some View {
+    let checking = editor.session.checkingConflict
+    VStack(alignment: .leading, spacing: 16) {
+      Label(
+        checking ? "Checking the original paths" : "File conflict",
+        systemImage: checking ? "arrow.clockwise" : "exclamationmark.triangle"
+      )
+      .font(.subheadline.weight(.semibold))
+      .foregroundStyle(checking ? Hub.ink : Hub.error)
+      .accessibilityAddTraits(.isHeader)
+      if let attachment = editor.draft.attachment {
+        Text("\(attachment.info.label) attachment").font(.title.bold())
+      } else {
+        Text(verbatim: editor.draft.markdown).font(.title.bold()).lineLimit(4)
+      }
+      Text(checking ? "Uplink will compare the existing files first." : ConflictCheck.guidance)
+        .foregroundStyle(Hub.muted)
+      if let failure = editor.session.lastError {
+        Text(failure.message).font(.subheadline).foregroundStyle(Hub.warning)
+      }
+      if let note = editor.session.note {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(verbatim: "\(note.repository.displayName) · \(note.repository.branch)")
+            .font(.headline)
+          HubRule()
+          if let attachment = note.attachment?.info {
+            Text("Attachment").font(.footnote)
+            Text(verbatim: "inbox/" + attachment.relativePath(note.id))
+              .font(Hub.path).textSelection(.enabled)
+          }
+          Text("Note").font(.footnote)
+          Text(verbatim: note.path).font(Hub.path).textSelection(.enabled)
+        }.hubPanel()
+      }
+      if let source = editor.draft.sourceURL, source.absoluteString != editor.draft.text {
+        Text("Copy the original source separately.").font(.footnote)
+        Text(verbatim: source.absoluteString).font(.subheadline).textSelection(.enabled)
+      }
+      Text("Kept on this iPhone.").font(.subheadline).foregroundStyle(Hub.muted)
+    }
+    Spacer(minLength: 20)
+    ConflictCheck(busy: checking) {
+      operation = Task { await editor.session.retry() }
+    }
+    copyButton.padding(.top, 10)
+    if !checking {
+      Button(sharing ? "Done" : "New capture", action: finish)
+        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+    }
+  }
+
   @ViewBuilder private func recovery(_ outcome: SaveOutcome) -> some View {
     let uncertain = outcome == .unconfirmed
-    let conflict = outcome == .conflict
-    let title = uncertain ? "Save unconfirmed" : conflict ? "File conflict" : "Couldn’t save"
+    let title = uncertain ? "Save unconfirmed" : "Couldn’t save"
     VStack(alignment: .leading, spacing: 8) {
       Label(
         title,
         systemImage: uncertain
-          ? "questionmark.circle" : conflict ? "exclamationmark.triangle" : "xmark.circle"
+          ? "questionmark.circle" : "xmark.circle"
       )
       .foregroundStyle(uncertain ? Hub.warning : Hub.error).font(.headline)
       .accessibilityAddTraits(.isHeader)
       if uncertain {
         Text("Your note may already be on GitHub. We’ll check the same file before retrying.")
-      } else if conflict {
-        Text("A different file exists at this path. Nothing was overwritten.")
       }
       if let failure = editor.session.lastError {
         Text(failure.message)
@@ -492,9 +543,7 @@ struct CaptureView: View {
     Text(
       uncertain
         ? "Your capture stays on this iPhone. Retry checks the original file first."
-        : conflict
-          ? "Check the original path in GitHub. This capture stays on your iPhone."
-          : "Your capture stays on this iPhone. Check the original destination before retrying."
+        : "Your capture stays on this iPhone. Check the original destination before retrying."
     )
     .font(.subheadline).foregroundStyle(Hub.muted).padding(.top, 8)
     Spacer(minLength: 20)
@@ -502,10 +551,8 @@ struct CaptureView: View {
       Button("New capture", action: leave).font(.headline).frame(maxWidth: .infinity, minHeight: 44)
         .padding(.bottom, 10)
     }
-    if !conflict {
-      MainAction(title: uncertain ? "Check and retry" : "Try again", icon: "arrow.clockwise") {
-        operation = Task { await editor.session.retry() }
-      }
+    MainAction(title: uncertain ? "Check and retry" : "Try again", icon: "arrow.clockwise") {
+      operation = Task { await editor.session.retry() }
     }
     copyButton.padding(.top, 10)
   }

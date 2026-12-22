@@ -11,6 +11,7 @@ final class SaveSession {
   typealias Submit = @MainActor (InboxNote, Bool) async -> SaveOutcome
 
   private(set) var state = State.ready
+  private(set) var checkingConflict = false
   private(set) var note: InboxNote?
   private(set) var lastError: CaptureFailure?
   private let submit: Submit
@@ -40,7 +41,7 @@ final class SaveSession {
   func retry() async {
     guard let note, !Task.isCancelled else { return }
     switch state {
-    case .finished(.queued), .finished(.failed), .finished(.unconfirmed):
+    case .finished(.queued), .finished(.failed), .finished(.unconfirmed), .finished(.conflict):
       await run(note, recheck: true)
     default: return
     }
@@ -66,6 +67,8 @@ final class SaveSession {
   }
 
   private func run(_ note: InboxNote, recheck: Bool) async {
+    checkingConflict = state == .finished(.conflict)
+    defer { checkingConflict = false }
     let wasUnconfirmed = state == .finished(.unconfirmed)
     lastError = nil
     state = .saving
@@ -85,7 +88,7 @@ final class SaveSession {
       return
     }
     guard !task.isCancelled else {
-      state = .finished(.unconfirmed)
+      state = .finished(checkingConflict ? .conflict : .unconfirmed)
       return
     }
     if case .failed(let reason) = result {
