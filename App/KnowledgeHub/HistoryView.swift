@@ -93,13 +93,17 @@ struct HistoryRow: View {
 
   private var guidance: String? {
     switch item.state {
-    case .queued: return "Keep Uplink open while online to resume."
+    case .queued: return item.reason == nil ? "Keep Uplink open to resume." : nil
     case .uploading: return "An interrupted upload can take up to two minutes to resume."
     case .saved: return nil
     case .conflicted:
       return "A different file exists. Check the original path in GitHub. Nothing was overwritten."
     case .unconfirmed: return "Check the original path and upload if missing."
-    case .paused, .failed: return item.reason?.message
+    case .paused, .failed:
+      if item.reason == .authentication || item.reason == .accessDenied {
+        return "Check access to this repository in Settings → Update token, then retry."
+      }
+      return item.reason?.message
     }
   }
 

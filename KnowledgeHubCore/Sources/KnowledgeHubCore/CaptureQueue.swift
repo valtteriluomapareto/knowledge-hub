@@ -49,7 +49,7 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
     case .failed(let failure):
       reason = failure
       switch failure {
-      case .offline, .rateLimited, .unavailable:
+      case .offline, .rateLimited, .unavailable, .repositoryNotFound:
         state = uncertain ? .unconfirmed : .queued
       case .keychain, .authentication, .accessDenied, .unconfigured, .unsafeDestination,
         .destinationChanged:

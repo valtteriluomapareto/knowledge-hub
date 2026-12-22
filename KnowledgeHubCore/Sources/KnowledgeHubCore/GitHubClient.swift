@@ -39,7 +39,7 @@ public struct GitHubClient: Sendable {
       switch status {
       case 401: .authentication
       case 403: throttled ? .rateLimited : .accessDenied
-      case 404: .unavailable
+      case 404: .repositoryNotFound
       case 429: .rateLimited
       case 408, 500..<600: .unavailable
       case 300..<400: .unsafeDestination
