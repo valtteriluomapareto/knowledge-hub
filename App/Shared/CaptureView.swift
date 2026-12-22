@@ -356,7 +356,7 @@ struct CaptureView: View {
       Text(verbatim: "\(repo.displayName) · \(repo.branch)").font(.subheadline.bold())
     }
     if let note = editor.session.note, let attachment = note.attachment?.info {
-      Text(verbatim: "inbox/assets/\(note.id.uuidString.lowercased()).\(attachment.kind.rawValue)")
+      Text(verbatim: "inbox/\(attachment.relativePath(note.id))")
         .font(.footnote.monospaced()).textSelection(.enabled)
     }
     if (uncertain || conflict), let note = editor.session.note {
@@ -391,7 +391,7 @@ struct AttachmentLabel: View {
 
   var body: some View {
     HStack(spacing: 12) {
-      Image(systemName: info.kind == .pdf ? "doc.richtext" : "photo")
+      Image(systemName: info.kind == .file ? "doc" : info.kind == .pdf ? "doc.richtext" : "photo")
         .font(.title2).foregroundStyle(Hub.orange)
         .frame(width: 44, height: 44).background(Color(uiColor: .systemBackground), in: Circle())
       VStack(alignment: .leading, spacing: 6) {

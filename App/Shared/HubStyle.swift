@@ -145,8 +145,8 @@ extension CaptureFailure {
   var message: String {
     switch self {
     case .invalidAttachment:
-      "Share a readable JPEG, PNG, HEIC or PDF file, a web link or selected text."
-    case .multipleAttachments: "Select one image or PDF at a time."
+      "Share a readable, nonempty file, a web link or selected text."
+    case .multipleAttachments: "Select one file at a time."
     case .attachmentTooLarge: "Choose a file up to 10 MB (10,000,000 bytes)."
     case .missingAttachment:
       "The original file is unavailable. Restore the matching attachment in GitHub, then check again."

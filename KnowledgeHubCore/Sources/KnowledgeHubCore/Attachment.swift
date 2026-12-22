@@ -6,7 +6,7 @@ import UniformTypeIdentifiers
 
 public struct AttachmentInfo: Codable, Sendable {
   public enum Kind: String, Codable, CaseIterable, Sendable {
-    case jpeg = "jpg", png, heic, pdf
+    case jpeg = "jpg", png, heic, pdf, file
 
     public var type: UTType {
       switch self {
@@ -14,6 +14,7 @@ public struct AttachmentInfo: Codable, Sendable {
       case .png: .png
       case .heic: .heic
       case .pdf: .pdf
+      case .file: .data
       }
     }
   }
@@ -23,17 +24,31 @@ public struct AttachmentInfo: Codable, Sendable {
   public let size: Int
   private let digest: Data
   public var requiresApp: Bool { size > 1_000_000 }
-  public var label: String { kind == .jpeg ? "JPEG" : kind.rawValue.uppercased() }
+  private let suffix: String?
 
-  func relativePath(_ id: UUID) -> String {
-    "assets/\(id.uuidString.lowercased()).\(kind.rawValue)"
+  // Only a short extension can cross into a repository path, including after decoding.
+  private static func normalized(_ suffix: String?) -> String {
+    guard let suffix, (1...16).contains(suffix.utf8.count),
+      suffix.utf8.allSatisfy({
+        (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+      })
+    else { return "bin" }
+    return suffix.lowercased()
+  }
+
+  private var fileExtension: String { kind == .file ? Self.normalized(suffix) : kind.rawValue }
+
+  public var label: String { kind == .jpeg ? "JPEG" : fileExtension.uppercased() }
+
+  public func relativePath(_ id: UUID) -> String {
+    "assets/\(id.uuidString.lowercased()).\(fileExtension)"
   }
 
   func matches(_ data: Data) -> Bool {
     data.count == size && Data(SHA256.hash(data: data)) == digest
   }
 
-  init(kind: Kind, data: Data) throws {
+  init(kind: Kind, data: Data, suffix: String? = nil) throws {
     guard !data.isEmpty else { throw CaptureFailure.invalidAttachment }
     guard data.count <= Self.limit else { throw CaptureFailure.attachmentTooLarge }
     if kind == .pdf {
@@ -42,7 +57,7 @@ public struct AttachmentInfo: Codable, Sendable {
       else {
         throw CaptureFailure.invalidAttachment
       }
-    } else {
+    } else if kind != .file {
       guard let image = CGImageSourceCreateWithData(data as CFData, nil),
         let type = CGImageSourceGetType(image), type as String == kind.type.identifier,
         CGImageSourceGetCount(image) > 0, CGImageSourceGetStatus(image) == .statusComplete,
@@ -50,6 +65,7 @@ public struct AttachmentInfo: Codable, Sendable {
       else { throw CaptureFailure.invalidAttachment }
     }
     self.kind = kind
+    self.suffix = kind == .file ? Self.normalized(suffix) : nil
     size = data.count
     digest = Data(SHA256.hash(data: data))
   }
@@ -68,7 +84,9 @@ public final class StagedAttachment: Sendable {
 }
 
 extension CaptureQueue {
-  public func stage(_ url: URL, as kind: AttachmentInfo.Kind) throws -> StagedAttachment {
+  public func stage(_ url: URL, as kind: AttachmentInfo.Kind, fallbackExtension: String? = nil)
+    throws -> StagedAttachment
+  {
     let data: Data
     do {
       guard url.isFileURL,
@@ -85,7 +103,12 @@ extension CaptureQueue {
       }
       data = bytes
     } catch { throw error as? CaptureFailure ?? .invalidAttachment }
-    let info = try AttachmentInfo(kind: kind, data: data)
+    let ext = url.pathExtension.isEmpty ? fallbackExtension : url.pathExtension
+    let known = ext.flatMap { UTType(filenameExtension: $0) }.flatMap { type in
+      AttachmentInfo.Kind.allCases.first { $0 != .file && type.conforms(to: $0.type) }
+    }
+    let info = try AttachmentInfo(
+      kind: kind == .file ? known ?? .file : kind, data: data, suffix: ext)
     let target = directory.appending(path: UUID().uuidString + ".draft")
     do {
       try locked { try persist(data, at: target) }

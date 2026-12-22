@@ -78,7 +78,7 @@ private struct ShareSheet: View {
               Label(
                 error == .attachmentTooLarge
                   ? "File too large"
-                  : error == .invalidAttachment ? "Unsupported file type" : "Can’t share this item",
+                  : error == .invalidAttachment ? "Couldn’t read file" : "Can’t share this item",
                 systemImage: "exclamationmark.circle"
               ).font(
                 .title2.bold())

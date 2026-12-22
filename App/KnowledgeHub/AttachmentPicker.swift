@@ -28,7 +28,7 @@ struct AttachmentPicker: ViewModifier {
         }.ignoresSafeArea()
       }
       .fileImporter(
-        isPresented: $files, allowedContentTypes: AttachmentInfo.Kind.allCases.map(\.type)
+        isPresented: $files, allowedContentTypes: [.data]
       ) { result in
         load { queue in
           let url = try result.get()
@@ -68,10 +68,7 @@ struct AttachmentPicker: ViewModifier {
   nonisolated static func stage(_ url: URL, queue: CaptureQueue) async throws -> StagedAttachment {
     let scoped = url.startAccessingSecurityScopedResource()
     defer { if scoped { url.stopAccessingSecurityScopedResource() } }
-    guard let type = try url.resourceValues(forKeys: [.contentTypeKey]).contentType,
-      let kind = AttachmentInfo.Kind.allCases.first(where: { type.conforms(to: $0.type) })
-    else { throw CaptureFailure.invalidAttachment }
-    return try queue.stage(url, as: kind)
+    return try queue.stage(url, as: .file)
   }
 }
 

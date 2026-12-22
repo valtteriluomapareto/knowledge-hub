@@ -61,7 +61,7 @@ private actor Files {
       denyNextVerification = false
       return .init(status: 403, data: Data())
     }
-    if file.hasSuffix(".md") {
+    if !file.hasPrefix("inbox/assets/") {
       let reply = """
         {"path":"\(file)","type":"file","encoding":"base64","content":"\(bytes.base64EncodedString())"}
         """
@@ -299,5 +299,69 @@ extension AttachmentTests {
     let result = await server.client.save(note, using: account)
     #expect(result == .failed(.missingAttachment))
     #expect(await server.writes.isEmpty)
+  }
+}
+
+extension AttachmentTests {
+  @Test(arguments: ["CSV", "zip", "md", "", "x)y", "é", "extremelylongsuffix"])
+  func regularFileSurvivesRetry(suffix: String) async throws {
+    defer { clean() }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let url = folder.appending(path: "private" + (suffix.isEmpty ? "" : "." + suffix))
+    let bytes = Data("\u{feff}title,value\r\n\"a,b\",12\r\n".utf8)
+    try bytes.write(to: url)
+    let file = try queue.stage(url, as: .file)
+    let note = try InboxNote(
+      capture: Capture(comment: "Compare", attachment: file), repository: repo)
+    try queue.enqueue(note)
+    let ext = ["CSV", "zip", "md"].contains(suffix) ? suffix.lowercased() : "bin"
+    let relative = "assets/\(note.id.uuidString.lowercased()).\(ext)"
+    let asset = "inbox/" + relative
+    let body = String(decoding: note.bytes, as: UTF8.self)
+    #expect(body.contains("](\(relative))\n\nCompare"))
+    #expect(!body.contains("private"))
+    #expect(try queue.read(note.id).attachmentPath == asset)
+    await server.lose(asset)
+    #expect(await deliver(note.id) == .unconfirmed)
+    _ = await deliver(note.id)
+    #expect(await server.writes == [asset, note.path])
+    #expect(await server.content[asset] == bytes)
+    #expect(try queue.read(note.id).state == .saved)
+  }
+
+  @Test func regularFileBoundaries() throws {
+    defer { clean() }
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    #expect(throws: CaptureFailure.invalidAttachment) { try queue.stage(folder, as: .file) }
+    let url = folder.appending(path: "bad.png")
+    try Data("invalid".utf8).write(to: url)
+    #expect(throws: CaptureFailure.invalidAttachment) { try queue.stage(url, as: .file) }
+    let raw = folder.appending(path: "opaque")
+    try Data(count: 10_000_001).write(to: raw)
+    #expect(throws: CaptureFailure.attachmentTooLarge) { try queue.stage(raw, as: .file) }
+  }
+
+  @Test func legacyAttachmentAndUnsafeDecodedSuffix() throws {
+    defer { clean() }
+    let note = try enqueue()
+    let record = folder.appending(path: note.id.uuidString + ".plist")
+    var plist = try #require(
+      try PropertyListSerialization.propertyList(from: Data(contentsOf: record), format: nil)
+        as? [String: Any])
+    var info = try #require(plist["attachment"] as? [String: Any])
+    info = info.filter { ["size", "kind", "digest"].contains($0.key) }
+    func save() throws {
+      plist["attachment"] = info
+      try PropertyListSerialization.data(fromPropertyList: plist, format: .binary, options: 0)
+        .write(to: record)
+    }
+    try save()
+    #expect(try queue.read(note.id).attachmentPath == path(note))
+    info["kind"] = "file"
+    info["suffix"] = "../../evil"
+    try save()
+    #expect(
+      try queue.read(note.id).attachmentPath
+        == "inbox/assets/\(note.id.uuidString.lowercased()).bin")
   }
 }

@@ -69,32 +69,29 @@ extension ShareInput {
     // A shared page may include a preview image, even on a separate provider.
     if let link = await webLink(providers) { return link }
     try Task.checkCancellation()
-    // Count providers, not multiple type representations of the same item.
-    let files = providers.filter { provider in
-      func has(_ type: UTType) -> Bool {
-        provider.hasItemConformingToTypeIdentifier(type.identifier)
-      }
-      return [.image, .pdf, .fileURL, .movie, .audio, .archive].contains(where: has)
-        || (!has(.plainText) && !has(.url))
+    let files = providers.filter {
+      fileType($0) != nil || $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
+        || (!$0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
+          && !$0.hasItemConformingToTypeIdentifier(UTType.url.identifier))
     }
     if let provider = files.first {
       guard providers.count == 1 else { throw CaptureFailure.multipleAttachments }
-      let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
-      guard
-        let kind = types.compactMap({ type in
-          AttachmentInfo.Kind.allCases.first { type.conforms(to: $0.type) }
-        }).first
-      else { throw CaptureFailure.invalidAttachment }
+      // A file URL on its own is neither file bytes nor permission to open a local path.
+      guard let type = fileType(provider) else { throw CaptureFailure.invalidAttachment }
+      let kind = AttachmentInfo.Kind.allCases.first { type.conforms(to: $0.type) } ?? .file
       guard let queue else { throw CaptureFailure.storage }
       try Task.checkCancellation()
       let file: StagedAttachment = try await withCheckedThrowingContinuation { continuation in
-        provider.loadFileRepresentation(forTypeIdentifier: kind.type.identifier) { url, error in
+        provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
           guard let url, error == nil else {
             continuation.resume(throwing: CaptureFailure.invalidAttachment)
             return
           }
           // The system is free to remove the source as soon as this callback returns.
-          continuation.resume(with: Result { try queue.stage(url, as: kind) })
+          continuation.resume(
+            with: Result {
+              try queue.stage(url, as: kind, fallbackExtension: type.preferredFilenameExtension)
+            })
         }
       }
       try Task.checkCancellation()
@@ -104,5 +101,26 @@ extension ShareInput {
       throw CaptureFailure.invalidAttachment
     }
     return draft
+  }
+
+  private static func fileType(_ provider: NSItemProvider) -> UTType? {
+    let types = provider.registeredTypeIdentifiers.compactMap { UTType($0) }
+    let content = types.filter { $0.conforms(to: .data) && !$0.conforms(to: .url) }
+    // A concrete document representation wins over a title or a generic data alternative.
+    let text: [UTType] = [
+      .text, .plainText, .utf8PlainText, .utf16PlainText, .utf16ExternalPlainText, .html, .rtf,
+    ]
+    if let document = content.first(where: { $0 != .data && !text.contains($0) }) {
+      return document
+    }
+    let ext = (provider.suggestedName as NSString?)?.pathExtension ?? ""
+    let namedFile =
+      !ext.isEmpty && ext.utf8.count <= 16
+      && ext.allSatisfy { $0.isASCII && ($0.isLetter || $0.isNumber) }
+    if types.contains(.fileURL) || namedFile {
+      return content.contains(.data) ? .data : content.first
+    }
+    if types.contains(where: { $0.conforms(to: .url) || $0.conforms(to: .text) }) { return nil }
+    return content.first
   }
 }

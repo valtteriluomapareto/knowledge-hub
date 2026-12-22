@@ -234,7 +234,11 @@ from GitHub and Obsidian. Try the same filename twice and check for distinct pat
 Test 999,999, 1,000,000 and 1,000,001 bytes, then 9,999,999, 10,000,000 and
 10,000,001 bytes. Check extension memory at the cap and that large uploads wait for
 the app. Interrupt a large upload on a slow connection and retry on Wi-Fi.
-Try a broken file, an unsupported type, multiple items and full storage.
+Try a malformed PNG, an empty file, a folder, multiple items and full storage.
+Attach a CSV with a BOM, quotes and CRLF, a ZIP, a .txt file and an extensionless
+file through Files and the share sheet. Verify exact bytes after offline recovery,
+a safe ID-based link and no original filename. Confirm selected text remains a
+note and a web link with an image preview remains a link.
 Queue offline, terminate, reopen and reconnect. Interrupt after each GitHub write.
 Check that a retry reuses both paths, restores a missing file and stops on a
 replacement. Verify the app leaves unresolved work intact when clearing History.
