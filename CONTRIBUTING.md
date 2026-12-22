@@ -335,6 +335,10 @@ aside but leave a conflicting note. **Check and retry** should write nothing.
 Restore both matching files, recheck and confirm a saved receipt without a new
 commit. Also test a missing note and a missing attachment separately.
 
+With VoiceOver, confirm Settings initially describes a saved destination. Check
+the connection online, offline and online again. Confirm each result is clear
+without color and that switching destinations clears the previous result.
+
 Check recovery in the app and share extension with synthetic captures. For a
 rejected token, confirm the app opens Update token and the share sheet offers
 Done with instructions to return to Uplink. Check that offline, rate-limited,

@@ -156,9 +156,9 @@ cannot confirm the repair, retry manually when ready.
 **Clear completed history** forgets only
 local saved receipts. It never removes pending work or GitHub files.
 
-In Settings, **Check connection** reads repository metadata and checks the
-repository ID, private visibility and default branch. It does not write a file
-or establish write access.
+In Settings, **Saved destination** shows the repository configured on this iPhone.
+Tap **Check connection** to verify its ID, private visibility and default branch
+with GitHub. This check does not write a file or establish write access.
 
 <img src="docs/images/history.png" width="270" alt="Queued, unconfirmed and saved entries with their original repository and path">
 
