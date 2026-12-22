@@ -1,0 +1,115 @@
+---
+import Site from '../layouts/Site.astro';
+import Intro from '../components/Intro.astro';
+import Band from '../components/Band.astro';
+import { href } from '../site';
+const description =
+	'Connect Uplink to a private GitHub repository and save your first Markdown note from your iPhone.';
+const settings = [
+	['Token name', 'Uplink'],
+	['Resource owner', 'Your account or organization'],
+	['Expiration', 'Choose an expiry date'],
+	['Repository access', 'Only select repositories'],
+	['Contents', 'Read and write'],
+];
+---
+
+<Site title="Setup guide · Uplink" description={description}>
+	<Intro title="Setup guide" label="Get started" icon="key">{description}</Intro
+	>
+	<div class="wrap guide">
+		<section class="split">
+			<div class="step"><span>01</span> GitHub</div>
+			<div class="copy">
+				<h2>Choose a private repository.</h2>
+				<p>
+					Use a dedicated private repository for your notes. Add a README if the
+					repository is new so it has a first commit. Uplink saves to the inbox
+					folder on the default branch.
+				</p>
+				<a href="https://github.com/new">New repository on GitHub ↗</a>
+			</div>
+		</section>
+		<section class="split">
+			<div class="step"><span>02</span> Access</div>
+			<div class="copy">
+				<h2>Create a fine-grained token.</h2>
+				<p>
+					A token lets Uplink write your notes to GitHub. Contents access covers
+					the <strong>entire repository</strong>, including files outside <code
+						>inbox/</code
+					>.
+				</p>
+				<a
+					class="button"
+					href="https://github.com/settings/personal-access-tokens/new"
+					>Create token on GitHub ↗</a
+				>
+				<p>
+					Sign in, set an expiration date and select only your notes repository.
+					Under Repository permissions, set <strong>Contents</strong> to <strong
+						>Read and write</strong
+					>.
+				</p>
+				<dl>
+					{
+						settings.map(([key, value]) => (
+							<div>
+								<>
+									<dt>{key}</dt>
+									<dd>{value}</dd>
+								</>
+							</div>
+						))
+					}
+				</dl>
+				<p>
+					Generate the token and copy it. Treat it like a password. Paste it
+					only in the Uplink app and never send it to support.
+				</p>
+			</div>
+		</section>
+		<section class="split">
+			<div class="step"><span>03</span> Uplink</div>
+			<div class="copy">
+				<h2>Connect on your iPhone.</h2>
+				<p>
+					Tap <strong>Connect to GitHub</strong> in Uplink. Paste your token and tap&nbsp;<strong
+						>Continue</strong
+					>. Check the repository and branch, then tap <strong>Connect</strong> and&nbsp;<strong
+						>Done</strong
+					>.
+				</p>
+				<figure>
+					<div class="destination">
+						alex / design-notes<small>main / inbox</small>
+					</div><figcaption>Example destination on the main branch.</figcaption>
+				</figure>
+			</div>
+		</section>
+		<section class="split">
+			<div class="step"><span>04</span> First capture</div>
+			<div class="copy">
+				<h2>Save a link from Safari.</h2>
+				<p>
+					Open a page, tap <strong>Share</strong> and choose <strong
+						>Uplink</strong
+					>. If you don’t see it, scroll to More in the app row. Add a comment
+					and tap <strong>Save to GitHub</strong>. If Uplink flags private link
+					details, review what to keep before saving.
+				</p>
+				<p>
+					Once you see <strong>Saved to GitHub</strong>, open the inbox folder
+					in your repository. You’ll find a new Markdown file containing the
+					link and your comment.
+				</p>
+			</div>
+		</section>
+	</div>
+	<Band label="Support" title="Need a hand?"
+		><a href={href('support/')}>Visit support →</a><p>
+			Find out what a save message means, check a connection or get help with an
+			upload.
+		</p></Band
+	>
+</Site>

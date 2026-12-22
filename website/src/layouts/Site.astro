@@ -1,0 +1,118 @@
+---
+import '../styles/site.css';
+import { href } from '../site';
+import Availability from '../components/Availability.astro';
+interface Props {
+	title: string;
+	description: string;
+	noindex?: boolean;
+}
+const { title, description, noindex = false } = Astro.props;
+const nav = [
+	['How it works', '#how'],
+	['Setup guide', 'setup/'],
+	['FAQ', '#faq'],
+	['Support', 'support/'],
+	['Privacy', 'privacy/'],
+];
+const canonical = new URL(
+	Astro.url.pathname.endsWith('/404/') ? href('404.html') : Astro.url.pathname,
+	Astro.site,
+);
+---
+
+<!doctype html>
+<html lang="en">
+	<head>
+		<meta charset="UTF-8" />
+		<meta name="viewport" content="width=device-width, initial-scale=1" />
+		<title>{title}</title>
+		<meta name="description" content={description} />
+		{noindex && <meta name="robots" content="noindex, follow" />}
+		<link rel="canonical" href={canonical} />
+		<link rel="icon" type="image/svg+xml" href={href('icon.svg')} />
+		<meta property="og:type" content="website" />
+		<meta property="og:title" content={title} />
+		<meta property="og:description" content={description} />
+		<meta property="og:url" content={canonical} />
+	</head>
+	<body>
+		<a class="skip" href="#main">Skip to content</a>
+		<header class="wrap mast">
+			<a href={href()} aria-label="Uplink home"
+				><img
+					width="100"
+					height="20"
+					src={href('uplink.svg')}
+					alt="Uplink"
+				/></a
+			>
+			<button
+				id="menu"
+				hidden
+				aria-controls="links"
+				aria-expanded="false"
+				aria-label="Open menu"><span></span></button
+			>
+			<nav id="links" aria-label="Main">
+				{
+					nav.map(([title, path]) => (
+						<a
+							href={href(path)}
+							aria-current={
+								Astro.url.pathname === href(path) ? 'page' : undefined
+							}
+						>
+							{title}
+						</a>
+					))
+				}
+			</nav>
+		</header>
+		<main id="main" tabindex="-1"><slot /></main>
+		<footer class="wrap">
+			<div class="row">
+				<a class="brand" href={href()}
+					><img src={href('icon.svg')} width="88" height="88" alt="" /><span
+						><img
+							src={href('uplink.svg')}
+							width="158"
+							height="32"
+							alt="Uplink"
+						/>Knowledge Capture for iPhone</span
+					></a
+				>
+				<Availability />
+			</div>
+			<div class="row">
+				<span class="cuts"></span><nav aria-label="Footer">
+					<a href={href('setup/')}>Setup guide</a><a href={href('privacy/')}
+						>Privacy</a
+					><a href={href('support/')}>Support</a>
+				</nav>
+			</div>
+		</footer>
+		<script>
+			const button = document.querySelector<HTMLButtonElement>('#menu')!;
+			const links = document.querySelector<HTMLElement>('#links')!;
+			button.hidden = false;
+			function toggle(open: boolean) {
+				button.setAttribute('aria-expanded', String(open));
+				button.setAttribute('aria-label', open ? 'Close menu' : 'Open menu');
+			}
+			button.addEventListener('click', () =>
+				toggle(button.getAttribute('aria-expanded') !== 'true'),
+			);
+			links.addEventListener('click', () => toggle(false));
+			document.addEventListener('keydown', (event) => {
+				if (
+					event.key === 'Escape' &&
+					button.getAttribute('aria-expanded') === 'true'
+				) {
+					toggle(false);
+					button.focus();
+				}
+			});
+		</script>
+	</body>
+</html>

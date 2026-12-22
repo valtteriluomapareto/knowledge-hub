@@ -1,0 +1,16 @@
+---
+import { href } from '../site';
+interface Props {
+	label: string;
+	title: string;
+	icon: string;
+}
+const { label, title, icon } = Astro.props;
+---
+
+<section class="wrap intro">
+	<span class="kicker">{label}</span>
+	<h1>{title}</h1>
+	<p><slot /></p>
+	<img src={href(icon + '.svg')} alt="" width="266" height="217" />
+</section>
