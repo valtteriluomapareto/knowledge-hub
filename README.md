@@ -117,6 +117,17 @@ stay in the device-only Keychain. Confirmed notes leave a local receipt containi
 the ID, time and destination. The app removes the local body and file
 after confirmation. Deleting the app can remove pending captures.
 
+Disconnecting in Settings removes the token from this iPhone. Revoke the
+token on GitHub separately. Pending notes and attachments stay in History.
+An upload in progress may finish. Reconnecting to the original repository
+can resume eligible uploads automatically.
+
+In History, **Discard from iPhone** stops retries and deletes one unsent note
+and its local attachment after confirmation. It leaves files on GitHub alone.
+Uplink keeps active, conflicted, partially uploaded and uncertain captures for
+recovery. Older records without enough information to rule out an upload stay
+on the device too.
+
 The recovery screen explains what blocked the upload and keeps its original
 repository and branch visible. If GitHub rejects the token, use **Settings →
 Update token** in Uplink and retry from History. A 404 can mean the token

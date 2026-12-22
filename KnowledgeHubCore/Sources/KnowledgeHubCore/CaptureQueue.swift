@@ -17,7 +17,17 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
   public internal(set) var attachment: AttachmentInfo?
   public internal(set) var attachmentVerified: Bool?
   public var attachmentPath: String? { attachment.map { "inbox/" + $0.relativePath(id) } }
+  // Legacy records have no evidence about writes made on earlier attempts.
+  var remotePossible: Bool?
   var owner: UUID?
+
+  public var canDiscard: Bool {
+    guard [.queued, .paused, .failed].contains(state), owner == nil,
+      !uncertain, attachmentVerified != true
+    else { return false }
+    return remotePossible == false || (remotePossible == nil && attempts == 0)
+  }
+
   var attempts = 0
   public internal(set) var uncertain = false
 
@@ -141,7 +151,7 @@ public struct CaptureQueue: Sendable {
           QueueEntry(
             id: note.id, created: note.created, repository: note.repository, bytes: note.bytes,
             attachment: note.attachment?.info,
-            attachmentVerified: note.attachment == nil ? nil : false))
+            attachmentVerified: note.attachment == nil ? nil : false, remotePossible: false))
         if let attachment = note.attachment {
           try? FileManager.default.removeItem(at: attachment.url)
         }
@@ -209,6 +219,8 @@ public struct CaptureQueue: Sendable {
         entry.uncertain = true
       default: break
       }
+      // Preserve proof of no earlier attempt when upgrading a pristine legacy record.
+      if entry.remotePossible == nil && entry.canDiscard { entry.remotePossible = false }
       entry.owner = UUID()
       entry.attempts += 1
       // Retain manual-only eligibility on disk even if the owner dies.
@@ -221,7 +233,8 @@ public struct CaptureQueue: Sendable {
   }
 
   func renew(
-    _ claim: QueueEntry, now: Date = Date(), verified: Bool? = nil, uncertain: Bool = false
+    _ claim: QueueEntry, now: Date = Date(), verified: Bool? = nil, uncertain: Bool = false,
+    writing: Bool = false
   ) throws {
     do {
       try locked {
@@ -230,6 +243,8 @@ public struct CaptureQueue: Sendable {
         else {
           throw CancellationError()
         }
+        // Persist intent before sending a PUT. A process may die before recording its result.
+        if writing || verified == true { current.remotePossible = true }
         if let verified { current.attachmentVerified = verified }
         if uncertain { current.uncertain = true }
         current.nextAttempt = now.addingTimeInterval(120)
@@ -312,7 +327,7 @@ public struct CaptureQueue: Sendable {
     guard let bytes = entry.bytes else { return .failed(.storage) }
     do {
       guard let account = try await credentials() else { return .failed(.unconfigured) }
-      let client = client.authorizingRequests {
+      let client = client.authorizingRequests { writing in
         let current: GitHubAccount?
         do {
           current = try await credentials()
@@ -326,7 +341,7 @@ public struct CaptureQueue: Sendable {
         guard let latest = current else { throw CaptureFailure.unconfigured }
         guard latest.repository == entry.repository else { throw CaptureFailure.destinationChanged }
         guard latest.token == account.token else { throw CaptureFailure.authentication }
-        try renew(entry)
+        try renew(entry, writing: writing)
       }
       let note = InboxNote(entry: entry, bytes: bytes)
       let recheck = entry.state == .conflicted || entry.attempts > 1
@@ -351,6 +366,29 @@ public struct CaptureQueue: Sendable {
 }
 
 extension CaptureQueue {
+  public enum DiscardResult: Sendable { case blocked, removed, cleanupPending }
+
+  /// Revalidate the confirmation against other processes before removing this device’s copy.
+  public func discard(_ selected: QueueEntry) throws -> DiscardResult {
+    try locked {
+      let current = try read(selected.id)
+      guard selected.canDiscard, current.canDiscard, current.created == selected.created,
+        current.repository == selected.repository, current.bytes != nil
+      else { return .blocked }
+      // A discarded record cannot be claimed. A crash here leaves at most an orphan
+      // blob, collectible by cleanAbandonedFiles, never a live entry without its file.
+      try FileManager.default.removeItem(at: file(current.id))
+      if current.attachment != nil {
+        let removed = payload(current.id).withUnsafeFileSystemRepresentation { path in
+          guard let path else { return false }
+          return unlink(path) == 0 || errno == ENOENT
+        }
+        if !removed { return .cleanupPending }
+      }
+      return .removed
+    }
+  }
+
   /// Only forget receipts visible when the user chose Clear. Pending work may finish meanwhile.
   public func clearCompleted(ids: [UUID]) throws {
     for id in ids {

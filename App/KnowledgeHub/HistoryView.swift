@@ -4,6 +4,10 @@ import SwiftUI
 struct HistoryView: View {
   let session: SaveSession
   @State var history: CaptureHistory
+  var onDiscard: (UUID) -> Void = { _ in }
+  @State private var selected: QueueEntry?
+  @State private var discardFailed = false
+  @State private var cleanupPending = false
   @State private var confirmClear = false
   @Environment(\.dismiss) private var dismiss
   @Environment(\.scenePhase) private var phase
@@ -37,7 +41,12 @@ struct HistoryView: View {
       } else {
         LazyVStack(alignment: .leading, spacing: 12) {
           ForEach(history.items) { item in
-            HistoryRow(item: item, busy: history.retrying.contains(item.id)) {
+            HistoryRow(
+              item: item, busy: history.retrying.contains(item.id),
+              discard: {
+                selected = item
+              }
+            ) {
               Task { await history.retry(item.id, session: session) }
             }
           }
@@ -64,6 +73,43 @@ struct HistoryView: View {
         "Only saved receipts on this iPhone will be removed. Pending captures and files in GitHub will stay where they are."
       )
     }
+    .alert(
+      "Discard from iPhone?",
+      isPresented: Binding(
+        get: { selected != nil }, set: { if !$0 { selected = nil } }
+      ), presenting: selected
+    ) { item in
+      Button("Keep capture", role: .cancel) {}
+      Button(
+        item.attachment == nil ? "Discard capture" : "Discard capture and file", role: .destructive
+      ) {
+        Task {
+          let result = await history.discard(item, session: session)
+          if result == .blocked {
+            discardFailed = true
+          } else {
+            onDiscard(item.id)
+            cleanupPending = result == .cleanupPending
+          }
+        }
+      }
+    } message: { item in
+      let file = item.attachment.map { " and its \($0.label) attachment" } ?? ""
+      Text(
+        "This removes the unsent note\(file) for \(item.repository.displayName) · \(item.repository.branch) from this iPhone. Uplink won’t retry it. Files on GitHub will stay where they are."
+      )
+    }
+    .alert("Couldn’t finish discarding", isPresented: $discardFailed) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text(
+        "Check History again. An upload may have started or the local record may be unavailable.")
+    }
+    .alert("Capture discarded", isPresented: $cleanupPending) {
+      Button("OK", role: .cancel) {}
+    } message: {
+      Text("Uplink won’t retry this upload. Its local attachment couldn’t be removed yet.")
+    }
     .task(id: phase) {
       guard phase == .active else { return }
       while !Task.isCancelled {
@@ -77,6 +123,7 @@ struct HistoryView: View {
 struct HistoryRow: View {
   let item: QueueEntry
   let busy: Bool
+  let discard: () -> Void
   let retry: () -> Void
 
   private var status: (String, String, Color) {
@@ -152,6 +199,13 @@ struct HistoryRow: View {
         Text("Save unconfirmed. Checking may upload a missing file.").font(
           .subheadline.weight(.medium))
       }
+      if !item.canDiscard, item.attachment != nil, item.state != .uploading && item.state != .saved
+      {
+        Text(
+          "The file may be on GitHub even if the note is missing. Keep the local copy until both are confirmed."
+        )
+        .font(.subheadline).foregroundStyle(Hub.muted)
+      }
       if item.state == .conflicted {
         ConflictCheck(busy: busy || item.isCheckingConflict(at: Date()), retry: retry)
       } else if [.queued, .unconfirmed, .failed, .paused].contains(item.state) {
@@ -163,6 +217,11 @@ struct HistoryRow: View {
               systemImage: "arrow.clockwise")
           }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
         }.disabled(busy)
+      }
+      if item.canDiscard {
+        Button("Discard from iPhone", role: .destructive, action: discard)
+          .foregroundStyle(Hub.error).font(.subheadline.weight(.semibold))
+          .frame(minHeight: 44).disabled(busy)
       }
     }
     .fixedSize(horizontal: false, vertical: true)

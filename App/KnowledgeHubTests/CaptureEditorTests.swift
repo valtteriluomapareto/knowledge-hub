@@ -161,6 +161,11 @@ extension CaptureEditorTests {
     #expect(editor.needsSetup)
     #expect(!editor.hasHistory)
     #expect(!editor.offersCopy)
+    try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+    let unreadable = folder.appending(path: UUID().uuidString + ".plist")
+    try Data().write(to: unreadable)
+    await editor.refresh()
+    #expect(editor.hasHistory)
     try queue.enqueue(InboxNote(capture: Capture(text: "Example"), repository: repo))
     let reopened = CaptureEditor(service: service)
     await reopened.refresh()
@@ -336,6 +341,51 @@ extension CaptureEditorTests {
     } else {
       #expect(try queue.entries().isEmpty)
     }
+  }
+}
+
+extension CaptureEditorTests {
+  @Test(arguments: [true, false]) func historyDiscardsOnlyTheSelectedCapture(interrupted: Bool)
+    async throws
+  {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let queue = CaptureQueue(directory: dir)
+    let input = dir.appending(path: "fixture.csv")
+    try Data(repeating: 65, count: 1_000_001).write(to: input)
+    let service = InboxService(
+      keychain: LinkAccount(repository: repo),
+      client: GitHubClient { _ in
+        Issue.record("Discarded captures must not retry")
+        throw CaptureFailure.offline
+      }, queue: queue, fromExtension: true)
+    let editor = CaptureEditor(
+      draft: Capture(attachment: try queue.stage(input, as: .file)), service: service)
+    await editor.refresh()
+    await editor.save()
+    let history = CaptureHistory(service: service)
+    await history.reload(editor.session)
+    let selected = try #require(history.items.first)
+    if interrupted {
+      try FileManager.default.removeItem(at: queue.payload(selected.id))
+      try FileManager.default.createDirectory(
+        at: queue.payload(selected.id), withIntermediateDirectories: false)
+    }
+    let result = await history.discard(selected, session: editor.session)
+    #expect(result == (interrupted ? .cleanupPending : .removed))
+    editor.discarded(selected.id)
+    #expect(editor.session.note == nil)
+    #expect(editor.session.state == .ready)
+    #expect(editor.uploads.title == nil)
+    #expect(history.items.isEmpty)
+    editor.draft.text = "Unrelated"
+    editor.discarded(selected.id)
+    #expect(editor.draft.text == "Unrelated")
+    let reopened = CaptureEditor(service: service)
+    await reopened.resumeUploads(onActivation: true)
+    #expect(reopened.uploads.title == nil)
+    #expect(try CaptureQueue(directory: dir).entries().isEmpty)
   }
 }
 

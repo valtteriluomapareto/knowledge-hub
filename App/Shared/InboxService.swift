@@ -230,6 +230,12 @@ actor InboxService {
 }
 
 extension InboxService {
+  func discard(_ selected: QueueEntry) throws -> CaptureQueue.DiscardResult {
+    guard let queue else { throw CaptureFailure.storage }
+    guard uploads[selected.id] == nil else { return .blocked }
+    return try queue.discard(selected)
+  }
+
   func clearCompleted(_ ids: [UUID]) throws {
     guard let queue else { throw CaptureFailure.storage }
     try queue.clearCompleted(ids: ids)

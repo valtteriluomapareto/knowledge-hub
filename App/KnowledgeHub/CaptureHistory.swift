@@ -32,6 +32,14 @@ final class CaptureHistory {
     await reload(session)
   }
 
+  func discard(_ selected: QueueEntry, session: SaveSession) async -> CaptureQueue.DiscardResult {
+    guard retrying.insert(selected.id).inserted else { return .blocked }
+    defer { retrying.remove(selected.id) }
+    let removed = (try? await service.discard(selected)) ?? .blocked
+    await reload(session)
+    return removed
+  }
+
   func clear(_ session: SaveSession) async {
     guard !clearing else { return }
     clearing = true

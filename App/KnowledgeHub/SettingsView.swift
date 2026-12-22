@@ -76,11 +76,13 @@ struct SettingsView: View {
       setup.dismiss()
     }
     .alert("Disconnect repository?", isPresented: $confirmDisconnect) {
-      Button("Cancel", role: .cancel) {}
-      Button("Disconnect", role: .destructive) { Task { await setup.disconnect() } }
+      Button("Stay connected", role: .cancel) {}
+      Button("Disconnect from iPhone", role: .destructive) { Task { await setup.disconnect() } }
     } message: {
+      let pending = setup.pending.summary.map { $0 + "\n\n" } ?? ""
       Text(
-        "This removes the token from this iPhone. Notes in GitHub and pending captures stay in place."
+        verbatim: pending
+          + "Disconnecting removes the token from this iPhone without revoking it on GitHub. Pending notes and files stay here. Reconnecting the original repository resumes eligible uploads automatically. An upload in progress may still finish."
       )
     }
   }
@@ -306,7 +308,11 @@ struct SettingsView: View {
         .font(.subheadline).foregroundStyle(Hub.muted)
         Button("Disconnect repository") {
           lookup?.cancel()
-          confirmDisconnect = true
+          lookup = Task {
+            await setup.refreshPending()
+            guard !Task.isCancelled, setup.page == .connected else { return }
+            confirmDisconnect = true
+          }
         }.font(.headline).foregroundStyle(Hub.error).frame(maxWidth: .infinity, minHeight: 44)
       }
       Toggle(isOn: $allowLarge) {

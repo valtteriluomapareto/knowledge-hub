@@ -599,6 +599,112 @@ extension QueueTests {
 }
 
 extension QueueTests {
+  @Test func discardChecksTheCurrentClaimAndRemovesOnlyUnsentBytes() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let original = directory.appending(path: "fixture.csv")
+    try Data("a,b".utf8).write(to: original)
+    let capture = Capture(attachment: try queue.stage(original, as: .file))
+    let pending = try InboxNote(capture: capture, repository: repo)
+    try queue.enqueue(pending)
+    let selected = try queue.entry(pending.id)
+    #expect(selected.canDiscard)
+    let rival = CaptureQueue(directory: directory)
+    let claim = try #require(try rival.claim(pending.id, now: Date()))
+    #expect(try queue.discard(selected) == .blocked)
+    #expect(try rival.finish(claim, outcome: .failed(.offline)))
+    #expect(try queue.discard(selected) == .removed)
+    #expect(try rival.entries().isEmpty)
+    #expect(!FileManager.default.fileExists(atPath: queue.payload(pending.id).path))
+    #expect(FileManager.default.fileExists(atPath: original.path))
+    let transport = Stub([])
+    _ = await rival.deliver(pending.id, client: transport.client) { account }
+    #expect(await transport.requests.isEmpty)
+  }
+
+  @Test func discardIsBlockedAfterRemoteActivityAndOnAmbiguousRecords() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let pending = try note()
+    try queue.enqueue(pending)
+    let oldSelection = try queue.entry(pending.id)
+    let stub = Stub([(200, privateRepo), (403, "")])
+    _ = await queue.deliver(pending.id, client: stub.client) { account }
+    #expect(await stub.requests.map(\.httpMethod) == ["GET", "PUT"])
+    #expect(try queue.discard(oldSelection) == .blocked)
+    let next = try #require(try queue.claim(pending.id, now: Date()))
+    #expect(try queue.finish(next, outcome: .failed(.authentication)))
+    #expect(try !queue.entry(pending.id).canDiscard)
+    var legacy = try queue.read(pending.id)
+    legacy.remotePossible = nil
+    try queue.write(legacy)
+    #expect(try queue.discard(oldSelection) == .blocked)
+    for state in [QueueEntry.State.unconfirmed, .conflicted, .uploading, .saved] {
+      legacy.state = state
+      legacy.remotePossible = false
+      try queue.write(legacy)
+      #expect(try queue.discard(oldSelection) == .blocked)
+    }
+    let record = directory.appending(path: pending.id.uuidString + ".plist")
+    try Data("broken".utf8).write(to: record)
+    #expect(throws: (any Error).self) { try queue.discard(oldSelection) }
+    #expect(try Data(contentsOf: record) == Data("broken".utf8))
+  }
+
+  @Test func verifiedAttachmentRemainsProtectedAfterAnotherAttempt() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let input = directory.appending(path: "sample.csv")
+    try Data("1,2".utf8).write(to: input)
+    let pending = try InboxNote(
+      capture: Capture(attachment: queue.stage(input, as: .file)), repository: repo)
+    try queue.enqueue(pending)
+    let selected = try queue.entry(pending.id)
+    let first = try #require(try queue.claim(pending.id, now: Date()))
+    try queue.renew(first, verified: true)
+    #expect(try queue.finish(first, outcome: .failed(.accessDenied)))
+    let next = try #require(try queue.claim(pending.id, now: Date()))
+    #expect(try queue.finish(next, outcome: .failed(.authentication)))
+    #expect(try queue.discard(selected) == .blocked)
+    #expect(try queue.read(pending.id).bytes == pending.bytes)
+    #expect(FileManager.default.fileExists(atPath: queue.payload(pending.id).path))
+  }
+}
+
+extension QueueTests {
+  @Test func interruptedBlobCleanupCannotRestoreDelivery() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+    let input = directory.appending(path: "sample.csv")
+    try Data("1,2".utf8).write(to: input)
+    let pending = try InboxNote(
+      capture: Capture(attachment: queue.stage(input, as: .file)), repository: repo)
+    try queue.enqueue(pending)
+    let selected = try queue.entry(pending.id)
+    try FileManager.default.removeItem(at: queue.payload(pending.id))
+    try FileManager.default.createDirectory(
+      at: queue.payload(pending.id), withIntermediateDirectories: false)
+    #expect(try queue.discard(selected) == .cleanupPending)
+    #expect(try queue.entries().isEmpty)
+    #expect(throws: (any Error).self) { try queue.claim(pending.id, now: Date()) }
+  }
+}
+
+extension QueueTests {
+  @Test func firstDisconnectedClaimOfLegacyCaptureRetainsDiscardOption() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let pending = try note()
+    try queue.enqueue(pending)
+    var legacy = try queue.read(pending.id)
+    legacy.remotePossible = nil
+    try queue.write(legacy)
+    let transport = Stub([])
+    _ = await queue.deliver(pending.id, client: transport.client) { nil }
+    let entry = try queue.entry(pending.id)
+    #expect(entry.canDiscard)
+    #expect(await transport.requests.isEmpty)
+    #expect(try queue.discard(entry) == .removed)
+  }
+
   @Test func conflictCheckSurvivesLeaseExpiryAndAccessFailureWithoutAutomaticRequests() async throws
   {
     defer { try? FileManager.default.removeItem(at: directory) }

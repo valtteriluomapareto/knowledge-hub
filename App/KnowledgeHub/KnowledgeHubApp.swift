@@ -31,7 +31,7 @@ private struct MainCapture: View {
     )
     .modifier(AttachmentPicker(editor: editor, showingSources: $showingSources))
     .sheet(isPresented: $showingHistory) {
-      HistoryView(session: editor.session, history: CaptureHistory())
+      HistoryView(session: editor.session, history: CaptureHistory(), onDiscard: editor.discarded)
     }
     .task(id: phase == .active && settings == nil) {
       guard phase == .active && settings == nil else { return }
