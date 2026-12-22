@@ -9,8 +9,9 @@ repository. Open Uplink on your iPhone or start a capture from the share sheet.
 
 1. Open [App/KnowledgeHub.xcodeproj](App/KnowledgeHub.xcodeproj) in Xcode.
 2. Select the **KnowledgeHub** scheme and an iPhone simulator running iOS 18 or later.
-3. Tap **Connect to GitHub**. Paste a fine-grained token scoped to your initialized
-   private notes repository with **Contents** read and write. Tap **Continue**,
+3. Tap **Connect to GitHub**. Paste an expiring fine-grained token scoped to a
+   dedicated, initialized private notes repository. **Contents** read and write
+   access covers the entire repository, including files outside `inbox/`. Tap **Continue**,
    check the repository and branch, then tap **Connect** and **Done**.
    The app and share extension use the same device-only Keychain item.
 4. Type a note, paste a link or tap the paperclip to add a file. Add an optional
