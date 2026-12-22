@@ -86,7 +86,7 @@ final class CaptureEditor {
     original = draft
     self.draft = draft
     self.service = service
-    session = SaveSession { await service.submit($0, recheck: $1) }
+    session = SaveSession(service: service)
   }
 
   /// A pending save always refers to its original destination, even after settings change.
@@ -179,7 +179,7 @@ final class CaptureEditor {
       case .conflict, .failed, .unconfirmed: uploads.update(id, state: .unconfirmed)
       }
     }
-    session = SaveSession { [service] in await service.submit($0, recheck: $1) }
+    session = SaveSession(service: service)
     draft = Capture()
   }
 }

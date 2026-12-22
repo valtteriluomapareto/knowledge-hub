@@ -447,7 +447,14 @@ struct CaptureView: View {
       .foregroundStyle(uncertain ? Hub.warning : Hub.error).font(.headline)
       .accessibilityAddTraits(.isHeader)
       if uncertain {
-        Text("Your note may already be on GitHub. We’ll check the same file before retrying.")
+        if editor.draft.attachment != nil {
+          if editor.session.lastError == .accessDenied {
+            Text("Access denied during verification").fontWeight(.semibold)
+          }
+          Text("The attachment may already be on GitHub. Check the original path before retrying.")
+        } else {
+          Text("Your note may already be on GitHub. We’ll check the same file before retrying.")
+        }
       } else if conflict {
         Text("A different file exists at this path. Nothing was overwritten.")
       }
@@ -491,7 +498,7 @@ struct CaptureView: View {
     }
     Text(
       uncertain
-        ? "Your capture stays on this iPhone. Retry checks the original file first."
+        ? "Checking can upload a missing file. A different file is never overwritten."
         : conflict
           ? "Check the original path in GitHub. This capture stays on your iPhone."
           : "Your capture stays on this iPhone. Check the original destination before retrying."
@@ -506,6 +513,9 @@ struct CaptureView: View {
       MainAction(title: uncertain ? "Check and retry" : "Try again", icon: "arrow.clockwise") {
         operation = Task { await editor.session.retry() }
       }
+    }
+    if sharing && uncertain {
+      Button("Done", action: finish).font(.headline).frame(maxWidth: .infinity, minHeight: 44)
     }
     copyButton.padding(.top, 10)
   }
