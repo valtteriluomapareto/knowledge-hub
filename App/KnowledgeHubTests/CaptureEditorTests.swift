@@ -219,7 +219,9 @@ private struct LinkAccount: AccountStore {
   func read() async throws -> GitHubAccount? {
     GitHubAccount(repository: repository, token: "fixture")
   }
-  func store(_ account: GitHubAccount) async throws { Issue.record("Unexpected account write") }
+  func store(_ account: GitHubAccount, ifCurrent: @Sendable () throws -> Void) async throws {
+    Issue.record("Unexpected account write")
+  }
   func remove() async throws { Issue.record("Unexpected account removal") }
 }
 

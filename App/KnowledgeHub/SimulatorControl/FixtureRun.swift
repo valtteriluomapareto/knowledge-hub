@@ -45,7 +45,10 @@
   private actor MemoryAccount: AccountStore {
     private var account: GitHubAccount?
     func read() -> GitHubAccount? { account }
-    func store(_ account: GitHubAccount) { self.account = account }
+    func store(_ account: GitHubAccount, ifCurrent: @Sendable () throws -> Void = {}) throws {
+      try ifCurrent()
+      self.account = account
+    }
     func remove() { account = nil }
   }
 
@@ -110,7 +113,7 @@
       let setup = RepositorySetup(repository: nil, service: service)
       let history = CaptureHistory(service: service)
       if fixture != .repositoryPicker {
-        await store.store(GitHubAccount(repository: repo, token: "synthetic"))
+        try await store.store(GitHubAccount(repository: repo, token: "synthetic"))
       }
 
       var draft = Capture()

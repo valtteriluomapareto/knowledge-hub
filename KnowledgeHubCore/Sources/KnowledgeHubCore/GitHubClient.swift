@@ -173,7 +173,9 @@ public struct GitHubClient: Sendable {
   }
 
   /// Enumerate metadata only. Write permission is established by the first real save.
-  public func repositories(token: String) async throws -> [Repository] {
+  public func repositories(token: String, beforePage: @Sendable () throws -> Void = {}) async throws
+    -> [Repository]
+  {
     var repositories: [Repository] = []
     var seen = Set<Int64>()
     var page = 1
@@ -186,6 +188,7 @@ public struct GitHubClient: Sendable {
           URLQueryItem(name: "per_page", value: "100"),
           URLQueryItem(name: "page", value: String(page)),
         ])
+      try beforePage()
       let response = try await get(query)
       guard let entries = try? JSONDecoder().decode([Metadata].self, from: response.data)
       else { throw CaptureFailure.unavailable }

@@ -30,10 +30,19 @@ final class RepositorySetup {
     }
   }
 
-  var token = ""
+  private var attempt: DiscoveryAttempt?
+  private var input = ""
+  var token: String {
+    get { input }
+    set {
+      if attempt != nil { editToken() }
+      input = newValue
+    }
+  }
   var revealed = false
   private let service: InboxService
   private var usingSavedToken = false
+  var needsToken: Bool { !usingSavedToken && token.isEmpty }
 
   init(repository: Repository?, service: InboxService = .shared) {
     self.repository = repository
@@ -41,11 +50,23 @@ final class RepositorySetup {
     page = repository == nil ? .token : .connected
   }
 
-  func editToken() {
-    verified = nil
-    revealed = false
+  private func endAttempt() {
+    attempt?.cancel()
+    attempt = nil
     choices = nil
     selection = nil
+  }
+
+  func dismiss() {
+    endAttempt()
+    revealed = false
+    input = ""
+    page = repository == nil ? .token : .connected
+  }
+
+  func editToken() {
+    dismiss()
+    verified = nil
     error = nil
     usingSavedToken = false
     page = .token
@@ -54,46 +75,60 @@ final class RepositorySetup {
   func back() {
     let returnToAccount = repository != nil && (page == .token || usingSavedToken)
     editToken()
-    if returnToAccount {
-      token = ""
-      page = .connected
-    }
+    if returnToAccount { page = .connected }
   }
 
   func discover(useSaved: Bool = false) async {
     guard !committing, page != .loading, !Task.isCancelled else { return }
-    verified = nil
     if page == .connected || page == .token { usingSavedToken = useSaved }
+    guard !needsToken else {
+      editToken()
+      return
+    }
+    endAttempt()
+    let attempt = DiscoveryAttempt()
+    self.attempt = attempt
+    verified = nil
     revealed = false
     page = .loading
     error = nil
-    selection = nil
-    choices = nil
     do {
-      let result = try await service.discover(token: usingSavedToken ? nil : token)
-      guard page == .loading, !Task.isCancelled else { return }
+      let result = try await service.discover(
+        token: usingSavedToken ? nil : token, attempt: attempt)
+      guard self.attempt === attempt else { return }
+      try Task.checkCancellation()
+      if !result.repositories.isEmpty { input = "" }
       choices = result
       selection = result.initialSelection
       page = .picker
     } catch {
-      guard page == .loading, !Task.isCancelled else { return }
-      self.error = error as? CaptureFailure ?? .unavailable
-      page = .failed
+      fail(error, for: attempt)
     }
   }
 
+  private func fail(_ error: Error, for attempt: DiscoveryAttempt) {
+    guard self.attempt === attempt else { return }
+    if error is CancellationError || Task.isCancelled {
+      back()
+      return
+    }
+    endAttempt()
+    self.error = error as? CaptureFailure ?? .unavailable
+    page = .failed
+  }
+
   func connect() async {
-    guard let selection, let choices, !committing, page == .picker else { return }
+    guard let selection, let choices, let attempt, !committing, page == .picker else { return }
     committing = true
     defer { committing = false }
     do {
-      repository = try await service.connect(selection, from: choices)
+      let result = try await service.connect(selection, from: choices)
+      guard self.attempt === attempt else { return }
+      repository = result
       editToken()
-      token = ""
       page = .connected
     } catch {
-      self.error = error as? CaptureFailure ?? .unavailable
-      page = .failed
+      fail(error, for: attempt)
     }
   }
 
@@ -105,7 +140,6 @@ final class RepositorySetup {
       try await service.disconnect()
       repository = nil
       editToken()
-      token = ""
     } catch { self.error = .keychain }
   }
 }
