@@ -126,6 +126,36 @@ wrapping and controls against the current app before copying selected PNGs
 into documentation or a website. Keep alt text in sync. The scripts do not
 publish images or include them in CI failure reports.
 
+## App Store graphics
+
+Use the Store simulator above for a fresh set. If you already have a complete
+Store batch, pass its directory to reuse the original captures without a
+simulator. No additional fonts, device assets or publishing credentials are
+needed. The compositor uses macOS AppKit and the system font.
+
+~~~sh
+# Capture the four native screens and frame all four in one command.
+HUB_SIMULATOR_UDID="<iPhone-17-Pro-Max-UDID>" scripts/appstore.sh
+
+# Or review a single preview before generating the full set from the same raws.
+batch=$(HUB_SIMULATOR_UDID="<iPhone-17-Pro-Max-UDID>" scripts/screenshots.sh --store)
+scripts/appstore.sh --preview "$batch"
+scripts/appstore.sh "$batch"
+~~~
+
+The graphics command checks the Store profile, locale, order and checksums
+in the batch manifest. It prints a new `graphics-*/en-US/` folder inside
+the batch, or a separate `preview-*/en-US/` for the first image only.
+Preview checks all four checksums but decodes and frames only the first
+screen. Run the full command to validate all image dimensions. Both modes
+leave `raw/` intact. A failed rerun never updates an earlier set.
+
+The numbered files are opaque 1320 × 2868 PNGs. Edit the headlines and
+colors in `scripts/StoreGraphics.swift`. Review the preview at thumbnail
+size, then inspect every full image for accurate copy, legibility, privacy
+and device frame alignment. Check [Apple’s screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
+before distribution. These commands do not call App Store Connect.
+
 ## Internal TestFlight releases
 
 After push CI passes on `main`, open **Actions → Deploy to TestFlight → Run workflow**
