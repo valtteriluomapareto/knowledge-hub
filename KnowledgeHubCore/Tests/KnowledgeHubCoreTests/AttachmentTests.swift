@@ -311,6 +311,9 @@ extension AttachmentTests {
     let bytes = Data("\u{feff}title,value\r\n\"a,b\",12\r\n".utf8)
     try bytes.write(to: url)
     let file = try queue.stage(url, as: .file)
+    #expect(file.displayName == url.lastPathComponent)
+    let metadata = try JSONEncoder().encode(file.info)
+    #expect(!String(decoding: metadata, as: UTF8.self).contains("private"))
     let note = try InboxNote(
       capture: Capture(comment: "Compare", attachment: file), repository: repo)
     try queue.enqueue(note)

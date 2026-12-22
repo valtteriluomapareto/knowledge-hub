@@ -48,7 +48,7 @@ private struct MainCapture: View {
         do { try await Task.sleep(for: .seconds(5)) } catch { return }
       }
     }
-    .fullScreenCover(isPresented: $showingSettings) {
+    .sheet(isPresented: $showingSettings) {
       SettingsView(setup: RepositorySetup(repository: editor.repository))
     }
   }

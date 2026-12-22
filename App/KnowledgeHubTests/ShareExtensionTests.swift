@@ -1,7 +1,24 @@
 import Foundation
 import Testing
+import UIKit
 
 struct ShareExtensionTests {
+  @MainActor @Test func installedBrandAndIcon() throws {
+    let app = Bundle.main
+    let plugIns = try #require(app.builtInPlugInsURL)
+    let share = try #require(Bundle(url: plugIns.appending(path: "KnowledgeHubShare.appex")))
+    let icons = try #require(app.infoDictionary?["CFBundleIcons"] as? [String: Any])
+    let primary = try #require(icons["CFBundlePrimaryIcon"] as? [String: Any])
+    #expect(primary["CFBundleIconName"] as? String == "AppIcon")
+    for bundle in [app, share] {
+      #expect(bundle.infoDictionary?["CFBundleDisplayName"] as? String == "Uplink")
+      for style in [UIUserInterfaceStyle.light, .dark] {
+        let traits = UITraitCollection(userInterfaceStyle: style)
+        #expect(UIImage(named: "Wordmark", in: bundle, compatibleWith: traits) != nil)
+      }
+    }
+  }
+
   @Test func appEmbedsMatchingShareExtension() throws {
     let app = Bundle.main
     let plugIns = try #require(app.builtInPlugInsURL)

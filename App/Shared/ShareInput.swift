@@ -81,6 +81,7 @@ extension ShareInput {
       let kind = AttachmentInfo.Kind.allCases.first { type.conforms(to: $0.type) } ?? .file
       guard let queue else { throw CaptureFailure.storage }
       try Task.checkCancellation()
+      let name = provider.suggestedName
       let file: StagedAttachment = try await withCheckedThrowingContinuation { continuation in
         provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
           guard let url, error == nil else {
@@ -92,7 +93,7 @@ extension ShareInput {
             with: Result {
               try queue.stage(
                 url, as: kind, fallbackExtension: type.preferredFilenameExtension,
-                allowLarge: allowLarge)
+                suggestedName: name, allowLarge: allowLarge)
             })
         }
       }

@@ -318,7 +318,7 @@
 				CODE_SIGN_ENTITLEMENTS = Keychain.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KnowledgeHubShare/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Knowledge Hub";
+				INFOPLIST_KEY_CFBundleDisplayName = Uplink;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.valtteriluoma.knowledgehub.share;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -344,7 +344,7 @@
 				CODE_SIGN_ENTITLEMENTS = Keychain.entitlements;
 				GENERATE_INFOPLIST_FILE = YES;
 				INFOPLIST_FILE = KnowledgeHubShare/Info.plist;
-				INFOPLIST_KEY_CFBundleDisplayName = "Knowledge Hub";
+				INFOPLIST_KEY_CFBundleDisplayName = Uplink;
 				PRODUCT_BUNDLE_IDENTIFIER = dev.valtteriluoma.knowledgehub.share;
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				SKIP_INSTALL = YES;
@@ -359,7 +359,7 @@
 				INFOPLIST_FILE = AppInfo.plist;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Knowledge Hub";
+				INFOPLIST_KEY_CFBundleDisplayName = Uplink;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
@@ -526,7 +526,7 @@
 				INFOPLIST_FILE = AppInfo.plist;
 				ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME = AccentColor;
 				GENERATE_INFOPLIST_FILE = YES;
-				INFOPLIST_KEY_CFBundleDisplayName = "Knowledge Hub";
+				INFOPLIST_KEY_CFBundleDisplayName = Uplink;
 				INFOPLIST_KEY_UIApplicationSceneManifest_Generation = YES;
 				INFOPLIST_KEY_UIApplicationSupportsIndirectInputEvents = YES;
 				INFOPLIST_KEY_UILaunchScreen_Generation = YES;
