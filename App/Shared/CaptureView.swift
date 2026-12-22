@@ -449,7 +449,7 @@ struct CaptureView: View {
       if uncertain {
         if editor.draft.attachment != nil {
           if editor.session.lastError == .accessDenied {
-            Text("Access denied during verification").fontWeight(.semibold)
+            Text("Access denied").fontWeight(.semibold)
           }
           Text("The attachment may already be on GitHub. Check the original path before retrying.")
         } else {
@@ -509,12 +509,16 @@ struct CaptureView: View {
       Button("New capture", action: leave).font(.headline).frame(maxWidth: .infinity, minHeight: 44)
         .padding(.bottom, 10)
     }
-    if !conflict {
+    if queueOnly {
+      Text("Open Uplink to check the original file and finish uploading.")
+        .foregroundStyle(Hub.muted)
+      MainAction(title: "Done", action: finish)
+    } else if !conflict {
       MainAction(title: uncertain ? "Check and retry" : "Try again", icon: "arrow.clockwise") {
         operation = Task { await editor.session.retry() }
       }
     }
-    if sharing && uncertain {
+    if sharing && uncertain && !queueOnly {
       Button("Done", action: finish).font(.headline).frame(maxWidth: .infinity, minHeight: 44)
     }
     copyButton.padding(.top, 10)
