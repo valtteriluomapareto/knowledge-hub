@@ -31,7 +31,7 @@ public enum CaptureFailure: String, Codable, Error, Equatable, Sendable {
   case linkCredentials
   case storage, uploadStorage, invalidCapture, tooLarge, invalidSettings, unconfigured, keychain
   case authentication, accessDenied, unavailable, unsafeDestination, destinationChanged
-  case offline, rateLimited, rejected
+  case offline, rateLimited, rejected, repositoryNotFound
 }
 
 public enum SaveOutcome: Equatable, Sendable {

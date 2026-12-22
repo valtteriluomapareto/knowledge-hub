@@ -10,7 +10,10 @@ struct SettingsView: View {
   @State private var confirmDisconnect = false
   @State private var instructions = false
 
-  init(setup: RepositorySetup) {
+  private let intent: SettingsIntent
+
+  init(setup: RepositorySetup, intent: SettingsIntent = .open) {
+    self.intent = intent
     _setup = State(initialValue: setup)
   }
 
@@ -67,6 +70,7 @@ struct SettingsView: View {
     .onChange(of: scenePhase) { if scenePhase != .active { setup.revealed = false } }
     .disabled(setup.committing)
     .interactiveDismissDisabled(setup.committing)
+    .task { await setup.open(intent) }
     .onDisappear {
       lookup?.cancel()
       setup.dismiss()
@@ -75,9 +79,8 @@ struct SettingsView: View {
       Button("Stay connected", role: .cancel) {}
       Button("Disconnect from iPhone", role: .destructive) { Task { await setup.disconnect() } }
     } message: {
-      Text(
-        "This removes the token from this iPhone. This does not revoke the token on GitHub. Pending notes and files stay on this iPhone. Reconnecting the original repository automatically resumes eligible uploads. An upload in progress may still finish."
-      )
+      let pending = setup.pending.summary.map { $0 + "\n\n" } ?? ""
+      Text(verbatim: pending + "Disconnecting removes the token from this iPhone without revoking it on GitHub. Pending notes and files stay here. Reconnecting the original repository resumes eligible uploads automatically. An upload in progress may still finish.")
     }
   }
 
@@ -161,12 +164,25 @@ struct SettingsView: View {
     }
   }
 
+  @ViewBuilder private var pendingNotice: some View {
+    if let summary = setup.pending.summary {
+      VStack(alignment: .leading, spacing: 8) {
+        Text(verbatim: summary).font(.subheadline.weight(.semibold))
+        Text(
+          "Switching affects future captures only. Pending captures keep their original destinations."
+        )
+        .font(.subheadline).foregroundStyle(Hub.muted)
+      }.hubPanel()
+    }
+  }
+
   @ViewBuilder private func picker(_ repositories: [Repository]) -> some View {
     heading("Choose repository")
     caption(
       repositories.count == 1
         ? "Your token can access one private repository. Confirm where to save your notes."
         : "Select a private repository. Notes go in the inbox/ folder on its default branch.")
+    pendingNotice.padding(.top, 16)
     HubRule().padding(.top, 16)
     LazyVStack(spacing: 0) {
       ForEach(repositories, id: \.id) { repo in
@@ -244,6 +260,7 @@ struct SettingsView: View {
         HubRule()
         row("Folder", "folder", value: "inbox/")
       }.padding(.horizontal, 16).hubPanel(padding: 0)
+      pendingNotice
       VStack(spacing: 0) {
         Button {
           lookup = Task { await setup.checkConnection() }
@@ -288,7 +305,11 @@ struct SettingsView: View {
         .font(.subheadline).foregroundStyle(Hub.muted)
         Button("Disconnect repository") {
           lookup?.cancel()
-          confirmDisconnect = true
+          lookup = Task {
+            await setup.refreshPending()
+            guard !Task.isCancelled, setup.page == .connected else { return }
+            confirmDisconnect = true
+          }
         }.font(.headline).foregroundStyle(Hub.error).frame(maxWidth: .infinity, minHeight: 44)
       }
       Toggle(isOn: $allowLarge) {
@@ -302,5 +323,6 @@ struct SettingsView: View {
         }
       }.tint(Hub.success).hubPanel(padding: 12)
     }.padding(.top, 16)
+      .task { await setup.refreshPending() }
   }
 }

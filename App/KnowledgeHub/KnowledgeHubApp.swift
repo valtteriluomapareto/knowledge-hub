@@ -22,19 +22,19 @@ private struct MainCapture: View {
   @State private var editor = CaptureEditor()
   @State private var showingSources = false
   @State private var showingHistory = false
-  @State private var showingSettings = false
+  @State private var settings: SettingsIntent?
 
   var body: some View {
     CaptureView(
-      editor: editor, settings: { showingSettings = true }, history: { showingHistory = true },
+      editor: editor, settings: { settings = $0 }, history: { showingHistory = true },
       attach: { showingSources = true }
     )
     .modifier(AttachmentPicker(editor: editor, showingSources: $showingSources))
     .sheet(isPresented: $showingHistory) {
       HistoryView(session: editor.session, history: CaptureHistory(), onDiscard: editor.discarded)
     }
-    .task(id: phase == .active && !showingSettings) {
-      guard phase == .active && !showingSettings else { return }
+    .task(id: phase == .active && settings == nil) {
+      guard phase == .active && settings == nil else { return }
       await editor.refresh()
       await withDiscardingTaskGroup { tasks in
         var first = true
@@ -48,8 +48,8 @@ private struct MainCapture: View {
         }
       }
     }
-    .sheet(isPresented: $showingSettings) {
-      SettingsView(setup: RepositorySetup(repository: editor.repository))
+    .sheet(item: $settings) { intent in
+      SettingsView(setup: RepositorySetup(repository: editor.repository), intent: intent)
     }
   }
 }

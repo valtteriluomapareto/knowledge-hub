@@ -53,6 +53,10 @@ supplied by the sharing app, including embedded metadata such as location.
 In the share sheet, for files over 1,000,000 bytes tap **Queue on iPhone** and open Uplink
 to finish uploading. In the app, use **Save to GitHub** for all sizes. This keeps large uploads out of the share extension.
 
+If GitHub accepts an upload but verification fails, **Save unconfirmed**
+shows the reason immediately when available. The file may already be on GitHub. Restore access
+and use **Check and retry** to check the original path before uploading again.
+
 ### Large attachments
 
 In **Settings → Allow large attachments**, raise the limit for the app’s
@@ -86,7 +90,9 @@ means GitHub confirmed the write or the file matched byte for byte. If local sto
 fails, keep the editor open and try again. For text and links, **Copy Markdown** is available during save recovery only. It copies the visible body and comment, so copy the original URL separately if you edited it.
 
 Reopen Uplink while online and unlocked to resume. The app retries transient
-failures while active. Reopening the app or closing Settings respects the next
+failures while active. Opening Settings or briefly leaving Uplink pauses new
+uploads while the current queued transfer can finish. iOS may still suspend the
+app in the background. Reopening Uplink or closing Settings respects the next
 automatic retry time. Reconnecting alone doesn’t wake a closed app. After an
 interruption it may take two minutes for an abandoned upload to become eligible.
 **Check and retry** checks the original path before writing and never overwrites a
@@ -113,6 +119,17 @@ and its local attachment after confirmation. It leaves files on GitHub alone.
 Uplink keeps active, conflicted, partially uploaded and uncertain captures for
 recovery. Older records without enough information to rule out an upload stay
 on the device too.
+
+The recovery screen explains what blocked the upload and keeps its original
+repository and branch visible. If GitHub rejects the token, use **Settings →
+Update token** in Uplink and retry from History. A 404 can mean the token
+lacks repository access. Check the original destination and permissions.
+In the share sheet, **Done** closes a stored capture without discarding it.
+For a large shared file, open Uplink to finish the upload.
+
+Settings shows pending counts and original destinations before you switch.
+A warning appears if any records can’t be read. You can also replace the token
+or disconnect locally.
 See [GitHub capture integration](CONTRIBUTING.md#github-capture-integration) for
 signing, permissions and device checks.
 
@@ -122,7 +139,13 @@ signing, permissions and device checks.
 or need attention. It shows counts without note contents. Tap the summary or
 the clock to see History for both the app and share extension, newest first. Each row keeps the original time, repository, branch and
 path. **Retry** and **Check and retry** can upload a missing file. A file with
-different contents stays untouched. **Clear completed history** forgets only
+different contents stays untouched. After a **File conflict**, automatic retries
+stop. Move the different file aside in GitHub or restore its matching contents.
+Choose **Check and retry** in the editor or History to compare the original
+paths again. Uplink can upload missing files and accept exact matches. If it
+cannot confirm the repair, retry manually when ready.
+
+**Clear completed history** forgets only
 local saved receipts. It never removes pending work or GitHub files.
 
 In Settings, **Check connection** reads repository metadata and checks the

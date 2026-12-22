@@ -11,12 +11,21 @@ final class SaveSession {
   typealias Submit = @MainActor (InboxNote, Bool) async -> SaveOutcome
 
   private(set) var state = State.ready
+  private(set) var checkingConflict = false
   private(set) var note: InboxNote?
   private(set) var lastError: CaptureFailure?
   private let submit: Submit
+  private let readEntry: ((UUID) async throws -> QueueEntry)?
   private var active: Task<SaveOutcome, Never>?
 
-  init(submit: @escaping Submit) {
+  convenience init(service: InboxService) {
+    self.init(readEntry: { try await service.entry($0) }) {
+      await service.submit($0, recheck: $1)
+    }
+  }
+
+  init(readEntry: ((UUID) async throws -> QueueEntry)? = nil, submit: @escaping Submit) {
+    self.readEntry = readEntry
     self.submit = submit
   }
 
@@ -40,7 +49,7 @@ final class SaveSession {
   func retry() async {
     guard let note, !Task.isCancelled else { return }
     switch state {
-    case .finished(.queued), .finished(.failed), .finished(.unconfirmed):
+    case .finished(.queued), .finished(.failed), .finished(.unconfirmed), .finished(.conflict):
       await run(note, recheck: true)
     default: return
     }
@@ -48,6 +57,10 @@ final class SaveSession {
 
   func reconcile(_ entry: QueueEntry) {
     guard entry.id == note?.id, case .finished = state else { return }
+    apply(entry)
+  }
+
+  private func apply(_ entry: QueueEntry) {
     lastError = entry.reason
     switch entry.state {
     case .saved: state = .finished(.saved(commit: nil))
@@ -66,6 +79,8 @@ final class SaveSession {
   }
 
   private func run(_ note: InboxNote, recheck: Bool) async {
+    checkingConflict = state == .finished(.conflict)
+    defer { checkingConflict = false }
     let wasUnconfirmed = state == .finished(.unconfirmed)
     lastError = nil
     state = .saving
@@ -85,7 +100,27 @@ final class SaveSession {
       return
     }
     guard !task.isCancelled else {
-      state = .finished(.unconfirmed)
+      state = .finished(checkingConflict ? .conflict : .unconfirmed)
+      return
+    }
+    // The durable entry carries the reason and any uncertainty together.
+    // Read one entry before showing a result, including in the share extension.
+    if case .saved = result {
+      state = .finished(result)
+      return
+    }
+    if let readEntry {
+      do {
+        let entry = try await readEntry(note.id)
+        if entry.state == .uploading {
+          state = .finished(.unconfirmed)
+        } else {
+          apply(entry)
+        }
+      } catch {
+        // Enqueue already succeeded. Never offer to create a fresh note here.
+        state = .finished(.unconfirmed)
+      }
       return
     }
     if case .failed(let reason) = result {

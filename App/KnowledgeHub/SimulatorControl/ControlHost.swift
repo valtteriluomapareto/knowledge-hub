@@ -143,7 +143,7 @@
       case .repositoryPicker:
         SettingsView(setup: run.setup)
       case .newCapture, .saved:
-        CaptureView(editor: run.editor, settings: {}, history: {}, attach: {})
+        CaptureView(editor: run.editor, settings: { _ in }, history: {}, attach: {})
       case .attachmentLarge, .saveUnconfirmed:
         CaptureView(editor: run.editor, close: { closed = true })
       }

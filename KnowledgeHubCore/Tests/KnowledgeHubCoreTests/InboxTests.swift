@@ -223,7 +223,7 @@ extension InboxTests {
   @Test func rejectedWritesDoNotLeakServerDetails() async throws {
     let draft = try note()
     let cases: [(Int, CaptureFailure)] = [
-      (401, .authentication), (403, .accessDenied), (404, .unavailable), (429, .rateLimited),
+      (401, .authentication), (403, .accessDenied), (404, .repositoryNotFound), (429, .rateLimited),
       (307, .unsafeDestination),
     ]
     for (status, failure) in cases {
@@ -703,5 +703,79 @@ extension QueueTests {
     #expect(entry.canDiscard)
     #expect(await transport.requests.isEmpty)
     #expect(try queue.discard(entry) == .removed)
+  }
+
+  @Test func conflictCheckSurvivesLeaseExpiryAndAccessFailureWithoutAutomaticRequests() async throws
+  {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let mismatch = readback(draft, bytes: Data("different".utf8))
+    let original = Stub([(200, privateRepo), (409, ""), (200, mismatch)])
+    #expect(await queue.deliver(draft.id, client: original.client) { account } == .conflict)
+    let interrupted = try #require(try queue.claim(draft.id, now: .distantPast))
+    let reopened = CaptureQueue(directory: directory)
+    let automatic = Stub([])
+    for trigger in [CaptureQueue.Trigger.activation, .scheduled] {
+      _ = await reopened.deliver(draft.id, client: automatic.client, trigger: trigger) { account }
+    }
+    let denied = Stub([(200, privateRepo), (403, "")])
+    #expect(await reopened.deliver(draft.id, client: denied.client) { account } == .conflict)
+    #expect(try reopened.read(draft.id).reason == .accessDenied)
+    #expect(try !queue.finish(interrupted, outcome: .unconfirmed))
+    _ = await reopened.deliver(draft.id, client: automatic.client, trigger: .activation) { account }
+    #expect(await automatic.requests.isEmpty)
+    let blocked = Stub([(200, privateRepo), (200, mismatch)])
+    #expect(await reopened.deliver(draft.id, client: blocked.client) { account } == .conflict)
+    #expect(await blocked.requests.map(\.httpMethod) == ["GET", "GET"])
+    let fixed = Stub([(200, privateRepo), (200, readback(draft))])
+    #expect(
+      await reopened.deliver(draft.id, client: fixed.client) { account } == .saved(commit: nil))
+    #expect(await fixed.requests.map(\.httpMethod) == ["GET", "GET"])
+  }
+
+  @Test func competingConflictChecksCreateOnlyOneMissingNote() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let owner = try #require(try queue.claim(draft.id, now: Date()))
+    #expect(try queue.finish(owner, outcome: .conflict))
+    let rival = CaptureQueue(directory: directory)
+    let rivalRequests = Stub([])
+    let receipt = """
+      {"content":{"path":"\(draft.path)"},"commit":{"sha":"\(sha)"}}
+      """
+    let repaired = Stub([(200, privateRepo), (404, ""), (200, privateRepo), (201, receipt)])
+    let client = GitHubClient { request in
+      if request.httpMethod == "PUT" {
+        _ = await rival.deliver(draft.id, client: rivalRequests.client) { account }
+        let fields = try JSONDecoder().decode(
+          [String: String].self, from: #require(request.httpBody))
+        #expect(fields["sha"] == nil)
+        #expect(fields["content"] == draft.bytes.base64EncodedString())
+        #expect(request.url?.path.hasSuffix(draft.path) == true)
+      }
+      let (status, data) = try await repaired.respond(request)
+      return .init(status: status, data: data)
+    }
+    #expect(await queue.deliver(draft.id, client: client) { account } == .saved(commit: sha))
+    #expect(await repaired.requests.map(\.httpMethod) == ["GET", "GET", "GET", "PUT"])
+    #expect(await rivalRequests.requests.isEmpty)
+  }
+
+  @Test(arguments: [false, true])
+  func repositoryNotFoundSurvivesRelaunch(write: Bool) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let stub = Stub((write ? [(200, privateRepo)] : []) + [(404, "")])
+    #expect(await queue.deliver(draft.id, client: stub.client) { account } == .queued)
+    let restored = try CaptureQueue(directory: directory).entry(draft.id)
+    #expect(restored.reason == .repositoryNotFound)
+    #expect(restored.nextAttempt != nil)
+    #expect(restored.repository == repo)
+    let outage = Stub([(503, "")])
+    #expect(await queue.deliver(draft.id, client: outage.client) { account } == .queued)
+    #expect(try queue.entry(draft.id).reason == .unavailable)
   }
 }

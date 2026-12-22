@@ -39,7 +39,7 @@ public struct GitHubClient: Sendable {
       switch status {
       case 401: .authentication
       case 403: throttled ? .rateLimited : .accessDenied
-      case 404: .unavailable
+      case 404: .repositoryNotFound
       case 429: .rateLimited
       case 408, 500..<600: .unavailable
       case 300..<400: .unsafeDestination
@@ -372,7 +372,7 @@ extension GitHubClient {
   /// Only a matching raw read permits the note to be published, including after a 201.
   func ensureAttachment(
     _ info: AttachmentInfo, path: String, repository: Repository,
-    account: GitHubAccount, local: URL
+    account: GitHubAccount, local: URL, existingNote: InboxNote?
   ) async throws -> SaveOutcome? {
     guard repository == account.repository else { throw CaptureFailure.destinationChanged }
     let token = account.token
@@ -400,6 +400,16 @@ extension GitHubClient {
     case .different: return .conflict
     case .unknown: return .unconfirmed
     case .missing: break
+    }
+
+    // A missing asset alone is not permission to repair it. The original
+    // note must also be missing or identical. Recheck it again after upload.
+    if let existingNote {
+      switch try await inspect(existingNote, token: token) {
+      case .matches, .missing: break
+      case .different: return .conflict
+      case .unknown: return .failed(.unavailable)
+      }
     }
 
     var put = try request(for: repository.fullName, token: token, path: "/contents/" + path)

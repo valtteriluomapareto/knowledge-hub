@@ -293,6 +293,19 @@ after Back, and that setup preserves a draft. With a slow connection, go back
 during discovery and check that late results do not reopen the picker. Try an
 interrupted save, verify its displayed path, and retry without creating a duplicate.
 
+After a conflict, verify the original paths in the editor and History. Dismiss
+the editor, relaunch and confirm that no automatic retry runs. Move the asset
+aside but leave a conflicting note. **Check and retry** should write nothing.
+Restore both matching files, recheck and confirm a saved receipt without a new
+commit. Also test a missing note and a missing attachment separately.
+
+Check recovery in the app and share extension with synthetic captures. For a
+rejected token, confirm the app opens Update token and the share sheet offers
+Done with instructions to return to Uplink. Check that offline, rate-limited,
+missing-repository and deferred large-file receipts each explain the next step.
+Before switching repositories, verify the pending count and original branches.
+After switching, the existing capture must keep the original destination and path.
+
 ### Attachment acceptance on a signed iPhone
 
 Use synthetic files and a disposable private repository. In New capture, type
@@ -305,7 +318,10 @@ from GitHub and Obsidian. Try the same filename twice and check for distinct pat
 
 Test 999,999, 1,000,000 and 1,000,001 bytes, then 9,999,999, 10,000,000 and
 10,000,001 bytes. Check extension memory at the cap and that large uploads wait for
-the app. Interrupt a large upload on a slow connection and retry on Wi-Fi.
+the app. During a slow queued upload, open Settings and return. Repeat with
+Control Center and brief backgrounding. Check for one attachment upload, one
+note and a saved receipt. Also check recovery after iOS suspends the app.
+Interrupt a large upload on a slow connection and retry on Wi-Fi.
 Try a malformed PNG, an empty file, a folder, multiple items and full storage.
 Attach a CSV with a BOM, quotes and CRLF, a ZIP, a .txt file and an extensionless
 file through Files and the share sheet. Verify exact bytes after offline recovery,
