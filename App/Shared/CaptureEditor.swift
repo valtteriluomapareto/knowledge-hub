@@ -26,6 +26,23 @@ final class CaptureEditor {
   }
   var linkReview: LinkReview?
 
+  var protectShareDraft: Bool {
+    Self.protectShareDraft(state: session.state, edited: edited)
+  }
+
+  static func protectShareDraft(state: SaveSession.State, edited: Bool) -> Bool {
+    switch state {
+    case .ready: edited
+    case .saving: true
+    case .finished: false
+    }
+  }
+
+  func endShare() {
+    session.cancel()
+    draft.attachment?.discardDraft()
+  }
+
   var needsSetup: Bool {
     loaded && !readError && repository == nil && session.state == .ready && !edited
       && picking == nil

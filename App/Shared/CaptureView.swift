@@ -201,6 +201,10 @@ struct CaptureView: View {
   }
 
   private func leave() {
+    if sharing {
+      if editor.protectShareDraft { confirmLeave = true } else { finish() }
+      return
+    }
     switch editor.session.state {
     case .ready where !editor.edited: finish()
     case .finished(.saved), .finished(.queued): finish()
