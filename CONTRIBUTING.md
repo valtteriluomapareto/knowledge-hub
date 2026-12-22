@@ -300,8 +300,10 @@ recovery-only Copy Markdown. Only the app manages repository setup.
 - The app rechecks repository ID, private visibility and default branch before writes.
   It cannot guard against changes made by the repository owner after the check.
   A note including metadata may use up to 1,000,000 UTF-8 bytes for inline verification.
-- Automated network tests use an in-memory transport. Never put a real token, private
-  URL or private note in logs, test reports, commit messages or CI.
+- Automated network tests use synthetic responses. Transport tests run the production
+  URLSession code with a session-local URLProtocol that intercepts every request.
+  Never put a real token, private URL or private note in logs, test reports, commit
+  messages or CI.
 
 For device acceptance, sign both targets with the same team. On an iPhone with the
 Mac off, share a public URL and selected text separately, add comments and verify one
