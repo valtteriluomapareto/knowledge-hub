@@ -28,6 +28,10 @@ In the share sheet, swipe down to dismiss an unchanged capture. Once you
 edit or start saving, use Close and confirm before leaving. Closing a queued
 capture keeps its note and attachment available for upload.
 
+Shared text and links over 1,000,000 UTF-8 bytes are rejected without truncation.
+The final Markdown note must also fit within that limit, including the source,
+metadata and comment.
+
 ## Private links
 
 Uplink rejects standalone HTTP and HTTPS links containing a username or password.
