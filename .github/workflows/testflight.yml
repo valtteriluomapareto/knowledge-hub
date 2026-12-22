@@ -18,7 +18,7 @@ jobs:
       actions: read
       contents: write
     steps:
-      - name: Request an internal Xcode Cloud archive
+      - name: Request the Xcode Cloud release candidate
         shell: bash
         env:
           GH_TOKEN: ${{ github.token }}

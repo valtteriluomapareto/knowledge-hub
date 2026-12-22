@@ -159,7 +159,11 @@ before distribution. These commands do not call App Store Connect.
 ## Release versions
 
 The shared Xcode project setting `MARKETING_VERSION` supplies the app and
-extension version. Run `python3 scripts/version.py` to print it. For a deliberate
+extension version. In **Actions → Bump Version**, choose patch, minor or major
+on `main`. Open a pull request from the link in the run summary and review the
+project diff. The action never updates an existing branch.
+
+Run `python3 scripts/version.py` to print it. For a deliberate
 release bump use `python3 scripts/version.py --bump patch`, substituting
 `minor`, `major` or a higher explicit version such as `1.1.0` as appropriate.
 Review the project diff and commit the change before requesting a build.
@@ -168,7 +172,7 @@ Keep build numbers independent. Rebuilding the same marketing version does
 not need a version bump. Full verification compares the Release app and
 extension against the project and checks that their build numbers match.
 
-See the [App Store guide](docs/app-store.md) for the manual validation
+See the [App Store guide](docs/app-store.md) for the protected draft
 workflow, listing files, screenshot refresh and private review setup.
 
 ### Signed archive privacy check
@@ -181,7 +185,7 @@ two Foundation imports used by cleanup. This covers that specific regression.
 Review the complete Xcode privacy report and signed bundles separately under
 [#5](https://github.com/valtteriluomapareto/uplink/issues/5).
 
-## Internal TestFlight releases
+## TestFlight releases
 
 After push CI passes on `main`, open **Actions → Deploy to TestFlight → Run workflow**
 and select `main`. The workflow checks the selected commit and creates a single
@@ -190,9 +194,10 @@ The deploy step confirms the tag exists. Other branches skip the job.
 Follow the **TestFlight** workflow in
 Xcode Cloud for the archive result and check processing in App Store Connect.
 
-Xcode Cloud signs the iOS app and Share Extension for internal testing only.
-It watches tags beginning with `testflight-` and also allows manual starts on
-`main`. Ordinary pushes to branches and pull requests run no Cloud builds.
+Configure the existing Xcode Cloud archive for **TestFlight and App Store**
+and add the Internal Testers group as a TestFlight post-action. This keeps
+the tested build eligible for App Review. Use only a `testflight-` tag prefix
+as the automatic start condition. Leave branch and pull request triggers off.
 Anyone who can create or move a matching tag can bypass the button’s CI check.
 Reserve this prefix for the workflow. If a build fails, check the exact commit
 in Cloud and retry there instead of deleting or moving its tag.

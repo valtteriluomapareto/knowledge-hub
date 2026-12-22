@@ -1,16 +1,72 @@
 # Uplink for iPhone
 
+## One-time setup
+
+- In Xcode Cloud, edit the existing **TestFlight** workflow for Uplink.
+  Check the repository and keep the `testflight-` tag prefix as its only
+  automatic start condition. Choose **TestFlight and App Store** for Archive
+  and add **Internal Testers** to the TestFlight post-action. A previous
+  internal-only build cannot be promoted. Xcode Cloud handles signing.
+- In GitHub, protect the `app-store` environment with a required reviewer and
+  restrict deployments to the `main` branch. A solo maintainer must be able to
+  approve their own run. Keep the App Store Connect team API key (App Manager)
+  in environment secrets only. Use `ASC_KEY_ID`, `ASC_ISSUER_ID` and
+  `ASC_KEY_CONTENT_BASE64` (the complete .p8 file encoded as one Base64 line).
+  Keep the private key out of Git, workflow inputs, chat and logs. To rotate,
+  pause draft runs, replace all three secrets together, verify access with the
+  replacement and revoke the old key in App Store Connect. Revoke a suspected
+  compromised key immediately.
+- Confirm the existing app record uses `dev.valtteriluoma.knowledgehub`.
+  If an initial iOS draft already exists, set its version to `1.0.0`.
+
+## Release from GitHub Actions
+
+Run each workflow manually on the current `main`. Ordinary merges run CI only.
+
+1. **Bump Version** is optional. Skip it for 1.0.0 or a rebuild. For the next
+   release, choose patch, minor or major. Open a PR using the run summary link.
+   Add 1–4000 characters of release notes in
+   `fastlane/release_notes/<version>/en-US.txt` before merging. Review the
+   version, listing and screenshots together and wait for CI.
+2. **Deploy to TestFlight** checks push CI and creates one tag per commit.
+   Confirm that Xcode Cloud archived that commit. Install and test the build.
+   Record the commit, marketing version and Xcode Cloud build number.
+3. **Prepare App Store release** with a blank build number validates the files
+   and runs offline tests without Apple credentials. To prepare the draft, run
+   again with the exact tested build number. Before approving the environment,
+   compare the tested archive’s source commit in Xcode Cloud with the workflow
+   SHA and check the version and build number. The job checks current green
+   `main` and Apple eligibility independently. It cannot verify the archive’s
+   source commit. If the code changed, test a new candidate first.
+4. Review the result in App Store Connect. Complete the private checks below,
+   submit manually and decide when to release after approval.
+
+The protected job creates or updates an editable iOS version with manual
+release. It verifies the en-US version text and four iPhone screenshots before
+attaching the processed, unexpired build. It never uploads a binary or submits
+for review. Other locales, screenshot sizes and App Review details stay untouched.
+
+For the first approved run, record the version, build, commit and workflow
+link in the release issue. Inspect the resulting draft, repeat the same run
+with approval and confirm the same four images, order, build and manual release
+setting. Record the second link and any differences before submission.
+
+If a run stops, inspect the draft. Earlier writes may have succeeded. Wait for
+processing, resolve conflicting versions, unexpected filenames or stalled upload
+placeholders manually, then retry with the same tested build. Completed images
+are reused by checksum. Prior managed images are removed only after the four
+reviewed replacements are present. Avoid concurrent edits during preparation.
+
 ## Validate the listing
 
-Run **Actions → Prepare App Store release → Run workflow** on the latest
-`main`. It checks the release files on Ubuntu without Apple credentials.
-It rejects stale reruns. This step makes no changes in App Store Connect.
-Run the same file checks locally from the repository root.
+Run the offline checks from the repository root with Ruby 3.3 and Bundler 4.0.9.
 
 ~~~sh
 python3 -B scripts/version.py
 python3 -B scripts/listing.py
-(cd scripts && python3 -B -m unittest test_version test_listing)
+(cd scripts && python3 -B -m unittest test_version test_listing test_release_actions)
+BUNDLE_FROZEN=true bundle install
+bundle exec ruby fastlane/test_prepare.rb
 ~~~
 
 The en-US description, keywords, marketing URL and support URL live in
