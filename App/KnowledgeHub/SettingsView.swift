@@ -10,7 +10,10 @@ struct SettingsView: View {
   @State private var confirmDisconnect = false
   @State private var instructions = false
 
-  init(setup: RepositorySetup) {
+  private let intent: SettingsIntent
+
+  init(setup: RepositorySetup, intent: SettingsIntent = .open) {
+    self.intent = intent
     _setup = State(initialValue: setup)
   }
 
@@ -67,6 +70,7 @@ struct SettingsView: View {
     .onChange(of: scenePhase) { if scenePhase != .active { setup.revealed = false } }
     .disabled(setup.committing)
     .interactiveDismissDisabled(setup.committing)
+    .task { await setup.open(intent) }
     .onDisappear {
       lookup?.cancel()
       setup.dismiss()
@@ -161,12 +165,25 @@ struct SettingsView: View {
     }
   }
 
+  @ViewBuilder private var pendingNotice: some View {
+    if let summary = setup.pending.summary {
+      VStack(alignment: .leading, spacing: 8) {
+        Text(verbatim: summary).font(.subheadline.weight(.semibold))
+        Text(
+          "Switching affects future captures only. Pending captures keep their original destinations."
+        )
+        .font(.subheadline).foregroundStyle(Hub.muted)
+      }.hubPanel()
+    }
+  }
+
   @ViewBuilder private func picker(_ repositories: [Repository]) -> some View {
     heading("Choose repository")
     caption(
       repositories.count == 1
         ? "Your token can access one private repository. Confirm where to save your notes."
         : "Select a private repository. Notes go in the inbox/ folder on its default branch.")
+    pendingNotice.padding(.top, 16)
     HubRule().padding(.top, 16)
     LazyVStack(spacing: 0) {
       ForEach(repositories, id: \.id) { repo in
@@ -244,6 +261,7 @@ struct SettingsView: View {
         HubRule()
         row("Folder", "folder", value: "inbox/")
       }.padding(.horizontal, 16).hubPanel(padding: 0)
+      pendingNotice
       VStack(spacing: 0) {
         Button {
           lookup = Task { await setup.checkConnection() }
@@ -302,5 +320,6 @@ struct SettingsView: View {
         }
       }.tint(Hub.success).hubPanel(padding: 12)
     }.padding(.top, 16)
+      .task { await setup.refreshPending() }
   }
 }

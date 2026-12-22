@@ -338,3 +338,84 @@ extension CaptureEditorTests {
     }
   }
 }
+
+private actor AssetServer {
+  let bytes: Data
+  var mayRead = false
+  var blockedBeforeWrite: Bool
+  private(set) var assetWrites = 0
+  private(set) var noteWrites = 0
+  init(bytes: Data, denied: Bool) {
+    self.bytes = bytes
+    blockedBeforeWrite = denied
+  }
+
+  func restore() { mayRead = true }
+
+  func respond(_ request: URLRequest) throws -> GitHubClient.Response {
+    let path = request.url?.path ?? ""
+    if path == "/repos/alex/fieldnotes" {
+      let repo =
+        #"{"id":1,"private":true,"visibility":"private","full_name":"alex/fieldnotes","default_branch":"main"}"#
+      return .init(status: 200, data: Data(repo.utf8))
+    }
+    if path.contains("/inbox/assets/") {
+      if request.httpMethod == "PUT" {
+        assetWrites += 1
+        return .init(status: 201, data: Data())
+      }
+      if mayRead { return .init(status: 200, data: bytes) }
+      return .init(status: blockedBeforeWrite || assetWrites > 0 ? 403 : 404, data: Data())
+    }
+    if request.httpMethod == "PUT" {
+      noteWrites += 1
+      let destination = String(path.dropFirst("/repos/alex/fieldnotes/contents/".count))
+      let receipt = [
+        "content": ["path": destination], "commit": ["sha": String(repeating: "a", count: 40)],
+      ]
+      return .init(status: 201, data: try JSONEncoder().encode(receipt))
+    }
+    return .init(status: 404, data: Data())
+  }
+}
+
+extension CaptureEditorTests {
+  @Test(arguments: [true, false], [true, false])
+  func deniedAssetReadIsAccurateImmediately(sharing: Bool, beforeWrite: Bool) async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let queue = CaptureQueue(directory: dir)
+    let input = dir.appending(path: "fixture.csv")
+    let bytes = Data("a,b\n1,2".utf8)
+    try bytes.write(to: input)
+    let server = AssetServer(bytes: bytes, denied: beforeWrite)
+    let service = InboxService(
+      keychain: LinkAccount(repository: repo),
+      client: GitHubClient { try await server.respond($0) },
+      queue: queue, fromExtension: sharing)
+    let draft = Capture(attachment: try queue.stage(input, as: .file))
+    let editor = CaptureEditor(draft: draft, service: service)
+    await editor.refresh()
+    await editor.save()
+    let expected: SaveOutcome = beforeWrite ? .failed(.accessDenied) : .unconfirmed
+    #expect(editor.session.state == .finished(expected))
+    #expect(editor.session.lastError == .accessDenied)
+    #expect(await server.assetWrites == (beforeWrite ? 0 : 1))
+    #expect(await server.noteWrites == 0)
+    let note = try #require(editor.session.note)
+    editor.session.reconcile(try queue.entry(note.id))
+    #expect(editor.session.state == .finished(expected))
+    #expect(editor.session.lastError == .accessDenied)
+    guard !beforeWrite else { return }
+    await server.restore()
+    await editor.session.retry()
+    guard case .finished(.saved) = editor.session.state else {
+      Issue.record("Expected original capture to finish")
+      return
+    }
+    #expect(editor.session.note?.id == note.id)
+    #expect(await server.assetWrites == 1)
+    #expect(await server.noteWrites == 1)
+  }
+}

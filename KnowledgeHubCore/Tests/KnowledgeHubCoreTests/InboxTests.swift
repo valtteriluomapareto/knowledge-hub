@@ -223,7 +223,7 @@ extension InboxTests {
   @Test func rejectedWritesDoNotLeakServerDetails() async throws {
     let draft = try note()
     let cases: [(Int, CaptureFailure)] = [
-      (401, .authentication), (403, .accessDenied), (404, .unavailable), (429, .rateLimited),
+      (401, .authentication), (403, .accessDenied), (404, .repositoryNotFound), (429, .rateLimited),
       (307, .unsafeDestination),
     ]
     for (status, failure) in cases {
@@ -655,5 +655,21 @@ extension QueueTests {
     #expect(await queue.deliver(draft.id, client: client) { account } == .saved(commit: sha))
     #expect(await repaired.requests.map(\.httpMethod) == ["GET", "GET", "GET", "PUT"])
     #expect(await rivalRequests.requests.isEmpty)
+  }
+
+  @Test(arguments: [false, true])
+  func repositoryNotFoundSurvivesRelaunch(write: Bool) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let stub = Stub((write ? [(200, privateRepo)] : []) + [(404, "")])
+    #expect(await queue.deliver(draft.id, client: stub.client) { account } == .queued)
+    let restored = try CaptureQueue(directory: directory).entry(draft.id)
+    #expect(restored.reason == .repositoryNotFound)
+    #expect(restored.nextAttempt != nil)
+    #expect(restored.repository == repo)
+    let outage = Stub([(503, "")])
+    #expect(await queue.deliver(draft.id, client: outage.client) { account } == .queued)
+    #expect(try queue.entry(draft.id).reason == .unavailable)
   }
 }

@@ -2,6 +2,34 @@ import Foundation
 import KnowledgeHubCore
 import Observation
 
+struct PendingCaptures {
+  let count: Int
+  let repositories: [Repository]
+  let hasUnreadable: Bool
+
+  init(entries: [QueueEntry] = [], hasUnreadable: Bool = false) {
+    let pending = entries.filter { $0.state != .saved }
+    count = pending.count
+    repositories = pending.reduce(into: []) { result, item in
+      if !result.contains(item.repository) { result.append(item.repository) }
+    }
+    self.hasUnreadable = hasUnreadable
+  }
+
+  var summary: String? {
+    guard !repositories.isEmpty || hasUnreadable else { return nil }
+    var lines: [String] = []
+    if !repositories.isEmpty {
+      lines.append(count == 1 ? "1 pending capture" : "\(count) pending captures")
+      lines += repositories.map { "\($0.displayName) · \($0.branch)" }
+    }
+    if hasUnreadable {
+      lines.append("Some records couldn’t be read. More captures may be pending.")
+    }
+    return lines.joined(separator: "\n")
+  }
+}
+
 @MainActor @Observable
 final class RepositorySetup {
   enum Page { case connected, token, loading, picker, failed }
@@ -13,6 +41,25 @@ final class RepositorySetup {
   var selection: Repository?
   private(set) var verified: Repository?
   private(set) var checking = false
+
+  private(set) var pending = PendingCaptures()
+
+  func refreshPending() async {
+    let snapshot = try? await service.snapshot()
+    guard !Task.isCancelled else { return }
+    pending = PendingCaptures(
+      entries: snapshot?.entries ?? [], hasUnreadable: snapshot?.hasUnreadable ?? true)
+  }
+
+  func open(_ intent: SettingsIntent) async {
+    guard !Task.isCancelled, page == .connected else { return }
+    switch intent {
+    case .open: break
+    case .updateToken, .connect: editToken()
+    case .changeRepository: await discover(useSaved: true)
+    case .checkConnection: await checkConnection()
+    }
+  }
 
   func checkConnection() async {
     guard page == .connected, let repository, !checking, !committing else { return }
@@ -95,6 +142,8 @@ final class RepositorySetup {
     do {
       let result = try await service.discover(
         token: usingSavedToken ? nil : token, attempt: attempt)
+      guard self.attempt === attempt else { return }
+      if !result.repositories.isEmpty { await refreshPending() }
       guard self.attempt === attempt else { return }
       try Task.checkCancellation()
       if !result.repositories.isEmpty { input = "" }
