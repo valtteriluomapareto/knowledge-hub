@@ -171,6 +171,16 @@ extension against the project and checks that their build numbers match.
 See the [App Store guide](docs/app-store.md) for the manual validation
 workflow, listing files, screenshot refresh and private review setup.
 
+### Signed archive privacy check
+
+Run `python3 scripts/check_privacy.py "/path/to/Archive.xcarchive/Products/Applications/KnowledgeHub.app"`
+on the candidate archive. Only the app reads file modification dates when
+cleaning up abandoned files in the App Group. The check pairs the app’s
+File Timestamp declaration with C617.1 and inspects both executables for the
+two Foundation imports used by cleanup. This covers that specific regression.
+Review the complete Xcode privacy report and signed bundles separately under
+[#5](https://github.com/valtteriluomapareto/uplink/issues/5).
+
 ## Internal TestFlight releases
 
 After push CI passes on `main`, open **Actions → Deploy to TestFlight → Run workflow**

@@ -272,10 +272,13 @@ extension AttachmentTests {
     let orphan = queue.payload(UUID())
     try sample.write(to: orphan)
     let draft = try stage()
-    try queue.cleanAbandonedFiles()
+    let now = Date(timeIntervalSince1970: 1_700_000_000)
+    try queue.cleanAbandonedFiles(now: now) { _ in now }
     #expect(try Data(contentsOf: draft.url) == sample)
     let active = try stage()
-    try queue.cleanAbandonedFiles(now: Date().addingTimeInterval(2 * 86_400), keeping: active)
+    try queue.cleanAbandonedFiles(now: now.addingTimeInterval(2 * 86_400), keeping: active) { _ in
+      now
+    }
     #expect(try Data(contentsOf: active.url) == sample)
     #expect(!FileManager.default.fileExists(atPath: draft.url.path))
     #expect(!FileManager.default.fileExists(atPath: orphan.path))

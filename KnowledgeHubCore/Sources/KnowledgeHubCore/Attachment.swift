@@ -148,18 +148,18 @@ extension CaptureQueue {
 
 extension CaptureQueue {
   /// An extension can be terminated before deinit or between the two local writes.
-  public func cleanAbandonedFiles(now: Date = Date(), keeping active: StagedAttachment? = nil)
-    throws
-  {
+  /// The app supplies timestamps so the share extension never links that API.
+  public func cleanAbandonedFiles(
+    now: Date = Date(), keeping active: StagedAttachment? = nil,
+    modificationDate: (URL) throws -> Date?
+  ) throws {
     let manager = FileManager.default
     guard manager.fileExists(atPath: directory.path) else { return }
-    let urls = try manager.contentsOfDirectory(
-      at: directory, includingPropertiesForKeys: [.contentModificationDateKey])
+    let urls = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [])
     for url in urls where ["draft", "blob", "upload"].contains(url.pathExtension) {
       guard url.lastPathComponent != active?.url.lastPathComponent,
         let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
-        let date = try? url.resourceValues(forKeys: [.contentModificationDateKey])
-          .contentModificationDate,
+        let date = try? modificationDate(url),
         now.timeIntervalSince(date) > 86_400
       else { continue }
       try locked {

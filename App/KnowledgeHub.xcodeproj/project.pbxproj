@@ -369,6 +369,7 @@
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.valtteriluoma.knowledgehub;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) UPLINK_APP";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 			};
 			name = Debug;
@@ -536,6 +537,7 @@
 					"@executable_path/Frameworks",
 				);
 				PRODUCT_BUNDLE_IDENTIFIER = dev.valtteriluoma.knowledgehub;
+				SWIFT_ACTIVE_COMPILATION_CONDITIONS = "$(inherited) UPLINK_APP";
 				PRODUCT_NAME = "$(TARGET_NAME)";
 				VALIDATE_PRODUCT = YES;
 			};
