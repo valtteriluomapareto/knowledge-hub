@@ -102,8 +102,9 @@ signing, permissions and device checks.
 
 ## History and recovery
 
-Tap the clock on **New capture** to see captures from both the app and share
-extension, newest first. Each row keeps the original time, repository, branch and
+**New capture** shows a tappable summary while captures are uploading, waiting
+or need attention. It shows counts without note contents. Tap the summary or
+the clock to see History for both the app and share extension, newest first. Each row keeps the original time, repository, branch and
 path. **Retry** and **Check and retry** can upload a missing file. A file with
 different contents stays untouched. **Clear completed history** forgets only
 local saved receipts. It never removes pending work or GitHub files.
