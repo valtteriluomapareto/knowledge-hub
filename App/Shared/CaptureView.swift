@@ -36,6 +36,10 @@ struct CaptureView: View {
       let compact = editing != nil && proxy.size.height < 410
       let inlineDestination = typeSize.isAccessibilitySize || proxy.size.height < 300
       VStack(spacing: 0) {
+        if sharing {
+          SheetHeader(
+            title: editing == nil || typeSize.isAccessibilitySize ? nil : title, action: leave)
+        }
         HubPage {
           if let review = editor.linkReview {
             reviewLinks(review)
@@ -46,7 +50,7 @@ struct CaptureView: View {
           } else if editor.needsSetup, let settings {
             welcome { settings(.open) }
           } else {
-            header(compact: compact)
+            if !sharing { appHeader(compact: compact) }
             if sharing && editor.needsSetup {
               shareSetup
             } else {
@@ -132,35 +136,27 @@ struct CaptureView: View {
     MainAction(title: "Connect to GitHub", action: connect)
   }
 
-  private func header(compact: Bool) -> some View {
+  private func appHeader(compact: Bool) -> some View {
     HStack(spacing: 8) {
-      if sharing, editing != nil {
-        RoundButton(title: "Close", icon: "xmark", action: leave)
-        Text(title).font(.headline).frame(maxWidth: .infinity).accessibilityAddTraits(.isHeader)
-        Color.clear.frame(width: 44, height: 44)
-      } else if compact {
+      if compact {
         Text(title).font(.headline).accessibilityAddTraits(.isHeader)
         Spacer()
         attachButton
       } else {
         Brand()
         Spacer(minLength: 0)
-        if sharing {
-          RoundButton(title: "Close", icon: "xmark", action: leave)
-        } else {
-          if editing != nil { attachButton }
-          if let history {
-            RoundButton(title: "History", icon: "clock.arrow.circlepath", action: history).disabled(
-              saving)
-          }
-          if let settings {
-            RoundButton(title: "Settings", icon: "gearshape", action: { settings(.open) }).disabled(
-              saving)
-          }
+        if editing != nil { attachButton }
+        if let history {
+          RoundButton(title: "History", icon: "clock.arrow.circlepath", action: history).disabled(
+            saving)
+        }
+        if let settings {
+          RoundButton(title: "Settings", icon: "gearshape", action: { settings(.open) }).disabled(
+            saving)
         }
       }
     }
-    .padding(.top, compact ? 4 : sharing ? 10 : 20)
+    .padding(.top, compact ? 4 : 20)
     .padding(.bottom, compact ? 8 : 24)
   }
 
