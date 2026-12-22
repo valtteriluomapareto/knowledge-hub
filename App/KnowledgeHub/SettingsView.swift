@@ -80,7 +80,10 @@ struct SettingsView: View {
       Button("Disconnect from iPhone", role: .destructive) { Task { await setup.disconnect() } }
     } message: {
       let pending = setup.pending.summary.map { $0 + "\n\n" } ?? ""
-      Text(verbatim: pending + "Disconnecting removes the token from this iPhone without revoking it on GitHub. Pending notes and files stay here. Reconnecting the original repository resumes eligible uploads automatically. An upload in progress may still finish.")
+      Text(
+        verbatim: pending
+          + "Disconnecting removes the token from this iPhone without revoking it on GitHub. Pending notes and files stay here. Reconnecting the original repository resumes eligible uploads automatically. An upload in progress may still finish."
+      )
     }
   }
 
