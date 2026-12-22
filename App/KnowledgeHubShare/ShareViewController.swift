@@ -89,11 +89,7 @@ private struct ShareSheet: View {
             protectDismissal(protect)
           }
       } else {
-        HStack {
-          Brand()
-          Spacer()
-          RoundButton(title: "Close", icon: "xmark", action: close)
-        }.padding(.horizontal, 20).padding(.top, 8)
+        SheetHeader(action: close)
         if let error {
           HubPage {
             Image(systemName: "xmark.circle").font(.title).foregroundStyle(Hub.error).padding(
