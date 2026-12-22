@@ -31,8 +31,10 @@ extension Capture {
       if let sourceURL, source != sourceURL {
         result = try Self.cleanCopies(of: sourceURL.absoluteString, in: field)
       }
-      let link = try Self.standaloneLink(result)
-      return try link.flatMap(Self.cleaned)?.absoluteString ?? result
+      guard let link = try Self.standaloneLink(result), let clean = try Self.cleaned(link) else {
+        return result
+      }
+      return Self.codeIndentation(in: result) + clean.absoluteString
     }
     let body = try replacing(text)
     let annotation = try replacing(comment)
