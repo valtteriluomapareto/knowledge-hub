@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 @testable import KnowledgeHubCore
 import Foundation
 import Testing
@@ -52,7 +53,7 @@ extension CaptureInputTests {
 }
 
 extension CaptureInputTests {
-  @Test func multipleFilesOrUnsupportedImagesDoNotBecomeText() async {
+  @Test func multipleFilesOrEmptyImagesDoNotBecomeText() async {
     let image = NSItemProvider(item: Data("other".utf8) as NSData, typeIdentifier: "public.png")
     await #expect(throws: CaptureFailure.multipleAttachments) {
       try await ShareInput.capture([image, image], fallback: "title")
@@ -138,5 +139,102 @@ extension CaptureInputTests {
     #expect(entries.map(\.id) == [note.id])
     #expect(entries.first?.state == .queued)
     #expect(try Data(contentsOf: queue.payload(note.id)) == bytes)
+  }
+}
+
+extension CaptureInputTests {
+  @Test(arguments: [true, false])
+  func csvWinsOverText(textFirst: Bool) async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let queue = CaptureQueue(directory: dir)
+    let url = dir.appending(path: "private.CSV")
+    let bytes = Data("\u{feff}title,value\r\n\"a,b\",12\r\n".utf8)
+    try bytes.write(to: url)
+    let provider = NSItemProvider()
+    func registerText() {
+      provider.registerDataRepresentation(
+        forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all
+      ) { done in
+        done(Data("title".utf8), nil)
+        return nil
+      }
+    }
+    if textFirst { registerText() }
+    provider.registerFileRepresentation(
+      forTypeIdentifier: UTType.commaSeparatedText.identifier, fileOptions: [], visibility: .all
+    ) { done in
+      done(url, false, nil)
+      return nil
+    }
+    if !textFirst { registerText() }
+    let fromShare = try await ShareInput.capture([provider], queue: queue)
+    let fromPicker = try await AttachmentPicker.stage(url, queue: queue)
+    try FileManager.default.removeItem(at: url)
+    for file in [try #require(fromShare.attachment), fromPicker] {
+      #expect(try Data(contentsOf: file.url) == bytes)
+      #expect(file.info.label == "CSV")
+    }
+    #expect(fromShare.text.isEmpty)
+  }
+
+  @Test func fileURLAloneDoesNotGrantAccess() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let url = dir.appending(path: "sample.zip")
+    let bytes = Data([80, 75, 5, 6]) + Data(count: 18)
+    try bytes.write(to: url)
+    await #expect(throws: CaptureFailure.invalidAttachment) {
+      try await ShareInput.capture(
+        [NSItemProvider(object: url as NSURL)], fallback: "title",
+        queue: CaptureQueue(directory: dir))
+    }
+    let file = try await AttachmentPicker.stage(url, queue: CaptureQueue(directory: dir))
+    #expect(try Data(contentsOf: file.url) == bytes)
+    #expect(file.info.label == "ZIP")
+  }
+}
+
+extension CaptureInputTests {
+  @Test(arguments: [true, false])
+  func explicitDataBeatsTitle(textFirst: Bool) async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let url = dir.appending(path: "report.bin")
+    let bytes = Data([0, 1, 255])
+    try bytes.write(to: url)
+    let provider = NSItemProvider()
+    provider.suggestedName = "report.bin"
+    func title() {
+      provider.registerDataRepresentation(
+        forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all
+      ) { done in
+        done(Data("Title".utf8), nil)
+        return nil
+      }
+    }
+    if textFirst { title() }
+    provider.registerFileRepresentation(
+      forTypeIdentifier: UTType.data.identifier, fileOptions: [], visibility: .all
+    ) { done in
+      done(url, false, nil)
+      return nil
+    }
+    if !textFirst { title() }
+    let draft = try await ShareInput.capture([provider], queue: CaptureQueue(directory: dir))
+    let file = try #require(draft.attachment)
+    #expect(try Data(contentsOf: file.url) == bytes)
+  }
+  @Test func folderCannotBecomeTitle() async throws {
+    let folder = NSItemProvider(item: Data() as NSData, typeIdentifier: UTType.folder.identifier)
+    await #expect(throws: CaptureFailure.invalidAttachment) {
+      try await ShareInput.capture([folder], fallback: "title")
+    }
+    let text = NSItemProvider(object: "Selected" as NSString)
+    text.suggestedName = "Chapter 2. Intro"
+    #expect(try await ShareInput.capture([text]).text == "Selected")
   }
 }

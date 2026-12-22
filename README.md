@@ -1,6 +1,6 @@
 # Knowledge Hub
 
-Save web links, selected text, images and PDFs as Markdown notes in a private GitHub
+Save web links, selected text and files as Markdown notes in a private GitHub
 repository. Start a capture in the app or use the iPhone share sheet.
 
 <img src="docs/images/first-use.png" width="240" alt="Knowledge Hub first use with a single Connect to GitHub button">
@@ -24,14 +24,18 @@ repository. Start a capture in the app or use the iPhone share sheet.
 ## Photos and documents
 
 Select **Choose from Photos** or **Choose from Files** from the paperclip menu,
-or share from another app. Attach one JPEG, PNG, HEIC or PDF. Replacing or
+or share from another app. Attach one nonempty regular file, including CSV, ZIP,
+spreadsheets, images and PDFs. If another app shares only a filename, a local
+URL or plain text, use **Choose from Files** to attach the original. Replacing or
 removing the attachment keeps your text and comment. The maximum size is
 10,000,000 bytes. Add a comment if you like. Knowledge Hub keeps the bytes
 supplied by the sharing app, including embedded metadata such as location.
 In the share sheet, for files over 1,000,000 bytes tap **Queue on iPhone** and open Knowledge Hub
 to finish uploading. In the app, use **Save to GitHub** for all sizes. This keeps large uploads out of the share extension.
 
-The file goes to `inbox/assets/<id>.<extension>`. Knowledge Hub reads it back
+The file goes to `inbox/assets/<id>.<extension>`. The original name stays out of
+the path. Missing or unusual extensions use `.bin`. Some formats download
+when you follow the link. Knowledge Hub reads the file back
 and checks its contents before creating `inbox/<id>.md` with a relative link.
 History shows both paths while the save is pending. A retry rechecks the file
 and can restore it from the local copy. If the contents differ, the upload stops.
