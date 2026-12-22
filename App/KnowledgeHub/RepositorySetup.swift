@@ -67,6 +67,7 @@ final class RepositorySetup {
     guard page == .connected, let repository, !checking, !committing else { return }
     let id = UUID()
     checkID = id
+    announcement = nil
     defer { if checkID == id { checkID = nil } }
     verified = nil
     error = nil
@@ -183,6 +184,7 @@ final class RepositorySetup {
   func connect() async {
     guard let selection, let choices, let attempt, !committing, page == .picker else { return }
     committing = true
+    announcement = nil
     defer { committing = false }
     do {
       let result = try await service.connect(selection, from: choices)

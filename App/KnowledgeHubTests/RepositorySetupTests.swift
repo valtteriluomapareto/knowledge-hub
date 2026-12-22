@@ -198,12 +198,16 @@ extension RepositorySetupTests {
     let history = CaptureHistory(service: service)
     await history.reload(session)
     #expect(history.items.first?.state == .unconfirmed)
+    let sibling = folder.appending(path: UUID().uuidString + ".plist")
+    try Data().write(to: sibling)
     await history.retry(note.id, session: session)
+    #expect(history.failed)
     let confirmed = try #require(history.announcement)
     #expect(confirmed.text == "Saved to GitHub")
     await history.reload(session)
     #expect(history.announcement == confirmed)
     #expect(history.items.first?.state == .saved)
+    try FileManager.default.removeItem(at: sibling)
     await history.clear(session)
     #expect(history.items.isEmpty)
     #expect(session.state == .finished(.saved(commit: nil)))
@@ -569,5 +573,26 @@ extension RepositorySetupTests {
     #expect(setup.announcement != checked)
     await setup.checkConnection()
     #expect(setup.announcement?.text.contains("token") == true)
+  }
+}
+
+extension RepositorySetupTests {
+  @MainActor @Test func historyRetryCannotAnnounceCachedItemAfterFailedReload() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let queue = CaptureQueue(directory: folder)
+    let session = SaveSession { _, _ in .queued }
+    let note = try InboxNote(capture: Capture(text: "example"), repository: original.repository)
+    try queue.enqueue(note)
+    let service = InboxService(
+      keychain: SetupStore(), client: GitHubClient { reply($0) }, queue: queue)
+    let history = CaptureHistory(service: service)
+    await history.reload(session)
+    #expect(history.items.first?.state == .queued)
+    try FileManager.default.removeItem(at: folder)
+    try Data().write(to: folder)
+    await history.retry(note.id, session: session)
+    #expect(history.failed)
+    #expect(history.announcement?.text == "Couldn’t update history")
   }
 }
