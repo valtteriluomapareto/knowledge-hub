@@ -70,5 +70,5 @@ for binary in "$app/KnowledgeHub" "$app/PlugIns/KnowledgeHubShare.appex/Knowledg
     exit 1
   fi
 done
-python3 -B scripts/test_hub.py
+python3 -B -m unittest discover -s scripts
 echo "Simulator control boundaries verified."

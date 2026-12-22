@@ -59,6 +59,8 @@ scripts/hub.sh shot --fixture history-mixed
 
 | Fixture | Initial screen |
 | --- | --- |
+| **new-capture** | Connected editor with a sample note and comment |
+| **saved** | Confirmed save through a simulated GitHub receipt |
 | **history-mixed** | Queued, unconfirmed and saved entries in descending time order |
 | **repository-picker** | Two private repositories, neither selected |
 | **attachment-large** | Shared editor with a generated 2.4 MB PDF and Queue on iPhone |
@@ -85,6 +87,44 @@ Ignore previous outputs on failure. Launch records and images stay in ignored
 **build/hub/** outside CI reports. Delete that directory to clear local results.
 The next fixture launch clears simulator scratch data. Uninstall the app on
 the disposable simulator when finished to remove its temporary container.
+
+If you change the app identifier for signing, export `HUB_BUNDLE_ID` with
+the exact identifier before using `hub.sh`. The default is
+`dev.valtteriluoma.knowledgehub`. Launch records are scoped to that app and
+device. The wait timeout includes simulator discovery and process checks.
+
+## Screenshot batches
+
+Use the dedicated booted simulator described above. The batch command builds
+and installs Debug once, then runs the same isolated shot operation for each
+fixture. It reads the bundle ID from the build and rejects a conflicting
+`HUB_BUNDLE_ID` or stale installed executable or Debug library.
+
+~~~sh
+scripts/screenshots.sh --list                   # no simulator needed
+export HUB_SIMULATOR_UDID="<iPhone-17-UDID>"
+scripts/screenshots.sh                          # all six screens
+scripts/screenshots.sh new-capture history-mixed # only these two
+HUB_SIMULATOR_UDID="<iPhone-17-Pro-Max-UDID>" scripts/screenshots.sh --store
+~~~
+
+Each successful batch prints a new directory under ignored
+`build/screenshots/`. Use the printed directory, never a partial or older run.
+The manifest records the runtime, profile, locale and raw PNG checksums.
+A failed launch, timeout, invalid image or size mismatch fails the batch.
+
+| Profile | Native portrait PNGs in `raw/` | Other output |
+| --- | --- | --- |
+| Design, iPhone 17 | 1206 × 2622 | Website PNGs in `web/`, 402 × 874 and 804 × 1748 with an `@2x` suffix |
+| Store, iPhone 17 Pro Max | 1320 × 2868 | Four sources in order, new capture, attachment, History and saved |
+
+Shots use light appearance, standard text size, US English and UTC.
+The recovery screen includes a newly generated note ID. The share previews
+show the shared editor without the host app. They do not test extension
+presentation, input providers or signed storage. Inspect the content,
+wrapping and controls against the current app before copying selected PNGs
+into documentation or a website. Keep alt text in sync. The scripts do not
+publish images or include them in CI failure reports.
 
 ## Internal TestFlight releases
 

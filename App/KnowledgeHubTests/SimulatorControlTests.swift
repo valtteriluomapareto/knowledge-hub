@@ -24,6 +24,25 @@
       }
     }
 
+    @Test func populatedCaptureAndConfirmedReceipt() async throws {
+      defer { try? FileManager.default.removeItem(at: root) }
+      let draft = try await FixtureRun.seed(.newCapture, in: root.appending(path: "draft"))
+      #expect(draft.editor.canSave)
+      #expect(!draft.editor.draft.text.isEmpty && !draft.editor.draft.comment.isEmpty)
+      #expect(try draft.snapshot(id: UUID()).screen == "capture")
+      #expect(await draft.transport.calls == 0)
+
+      let saved = try await FixtureRun.seed(.saved, in: root.appending(path: "saved"))
+      let entries = try await saved.editor.service.entries()
+      #expect(entries.map(\.state) == [.saved])
+      #expect(entries.first?.id == saved.editor.session.note?.id)
+      #expect(saved.editor.draft.markdown == draft.editor.draft.markdown)
+      #expect(await saved.transport.calls == 2)
+      let snapshot = try saved.snapshot(id: UUID())
+      #expect(snapshot.screen == "receipt" && snapshot.outcome == "saved")
+      #expect(snapshot.counts == ["saved": 1])
+    }
+
     @Test func largeAttachmentSurvivesReopeningWithoutNetwork() async throws {
       defer { try? FileManager.default.removeItem(at: root) }
       let run = try await FixtureRun.seed(.attachmentLarge, in: root)
@@ -86,7 +105,7 @@
           keys.formUnion(["pickerCount", "hasSelection"])
         } else {
           keys.insert("counts")
-          if fixture == .saveUnconfirmed { keys.insert("outcome") }
+          if fixture == .saveUnconfirmed || fixture == .saved { keys.insert("outcome") }
         }
         #expect(Set(json.keys) == keys)
         #expect(json["run"] as? String == id.uuidString)
