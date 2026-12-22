@@ -47,7 +47,6 @@ struct RepositorySetupTests {
     await #expect(throws: CaptureFailure.authentication) {
       try await service.connect(match, from: choices)
     }
-    await service.cancelDiscovery()
     await #expect(throws: CancellationError.self) {
       try await service.connect(match, from: choices)
     }
@@ -251,5 +250,191 @@ extension RepositorySetupTests {
     #expect(history.items.map(\.state) == [.saved])
     #expect(history.items.first?.id == note.id)
     try await store.remove()
+  }
+}
+
+private actor SetupStore: AccountStore {
+  private(set) var writes = 0
+  private(set) var requests = 0
+  private var account: GitHubAccount?
+  private let beforeWrite: @Sendable () async -> Void
+
+  init(beforeWrite: @escaping @Sendable () async -> Void = {}) {
+    self.beforeWrite = beforeWrite
+  }
+
+  func recordRequest() { requests += 1 }
+  func read() -> GitHubAccount? { account }
+  func store(_ account: GitHubAccount, ifCurrent: @Sendable () throws -> Void) async throws {
+    await beforeWrite()
+    try ifCurrent()
+    writes += 1
+    self.account = account
+  }
+  func remove() { account = nil }
+}
+
+extension RepositorySetupTests {
+  enum Exit: CaseIterable { case back, replacement, dismissal }
+
+  @MainActor @Test(arguments: Exit.allCases)
+  func completedLookupCannotBeReusedAfterLeaving(exit: Exit) async throws {
+    let store = SetupStore()
+    let client = GitHubClient { request in
+      await store.recordRequest()
+      return reply(request)
+    }
+    let service = InboxService(keychain: store, client: client, queue: nil)
+    let setup = RepositorySetup(repository: nil, service: service)
+    setup.token = "fixture"
+    await setup.discover()
+    let old = try #require(setup.choices)
+    let repo = try #require(setup.selection)
+    switch exit {
+    case .back: setup.back()
+    case .replacement: setup.token = "replacement"
+    case .dismissal: setup.dismiss()
+    }
+    await #expect(throws: CancellationError.self) {
+      try await service.connect(repo, from: old)
+    }
+    #expect(await store.requests == 1)
+    #expect(await store.writes == 0)
+    #expect(setup.choices == nil)
+    #expect(setup.page == .token)
+    if exit != .replacement { #expect(setup.token.isEmpty) }
+  }
+
+  @MainActor @Test func failedConfirmationEndsAttempt() async throws {
+    let store = SetupStore()
+    let client = GitHubClient { request in
+      await store.recordRequest()
+      if request.url?.path == "/user/repos" { return reply(request) }
+      return .init(status: 401, data: Data())
+    }
+    let service = InboxService(keychain: store, client: client, queue: nil)
+    let setup = RepositorySetup(repository: nil, service: service)
+    setup.token = "fixture"
+    await setup.discover()
+    let choices = try #require(setup.choices)
+    let repo = try #require(setup.selection)
+    await setup.connect()
+    #expect(setup.error == .authentication)
+    #expect(setup.choices == nil)
+    #expect(setup.needsToken)
+    await setup.discover()
+    #expect(setup.page == .token)
+    await #expect(throws: CancellationError.self) {
+      try await service.connect(repo, from: choices)
+    }
+    #expect(await store.requests == 2)
+    #expect(await store.writes == 0)
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+  func backPreventsNextPageAndStaleResults(failure: Bool) async throws {
+    let store = SetupStore()
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let (resume, release) = AsyncStream<Void>.makeStream()
+    let (second, ready) = AsyncStream<Void>.makeStream()
+    let (newResponse, finish) = AsyncStream<Void>.makeStream()
+    let client = GitHubClient { request in
+      await store.recordRequest()
+      if await store.requests == 1 {
+        signal.yield()
+        for await _ in resume { break }
+        if failure { return .init(status: 401, data: Data()) }
+        return .init(status: 200, data: Data("[]".utf8), hasNext: true)
+      }
+      if await store.requests == 2 {
+        ready.yield()
+        for await _ in newResponse { break }
+      }
+      return reply(request)
+    }
+    let service = InboxService(keychain: store, client: client, queue: nil)
+    let setup = RepositorySetup(repository: nil, service: service)
+    setup.token = "first"
+    let task = Task { await setup.discover() }
+    for await _ in started { break }
+    setup.back()
+    setup.token = "second"
+    let next = Task { await setup.discover() }
+    for await _ in second { break }
+    release.finish()
+    await task.value
+    #expect(await store.requests == 2)
+    #expect(setup.page == .loading)
+    #expect(setup.error == nil)
+    finish.finish()
+    await next.value
+    #expect(setup.page == .picker)
+    #expect(setup.selection != nil)
+    #expect(await store.writes == 0)
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+  func lateConfirmationCannotStoreOrCancelNewPicker(failure: Bool) async throws {
+    let store = SetupStore()
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let (resume, release) = AsyncStream<Void>.makeStream()
+    let client = GitHubClient { request in
+      await store.recordRequest()
+      if request.url?.path != "/user/repos",
+        request.value(forHTTPHeaderField: "Authorization") == "Bearer first"
+      {
+        signal.yield()
+        for await _ in resume { break }
+        if failure { return .init(status: 401, data: Data()) }
+      }
+      return reply(request)
+    }
+    let service = InboxService(keychain: store, client: client, queue: nil)
+    let previous = RepositorySetup(repository: nil, service: service)
+    previous.token = "first"
+    await previous.discover()
+    let task = Task { await previous.connect() }
+    for await _ in started { break }
+    let next = RepositorySetup(repository: nil, service: service)
+    next.token = "second"
+    await next.discover()
+    previous.dismiss()
+    #expect(previous.committing)
+    release.finish()
+    await task.value
+    #expect(!previous.committing)
+    #expect(previous.error == nil)
+    #expect(previous.repository == nil)
+    #expect(await store.writes == 0)
+    #expect(await store.requests == 3)
+    await next.connect()
+    #expect(next.page == .connected)
+    #expect(await store.requests == 4)
+    #expect(await store.writes == 1)
+    #expect(await store.read()?.token == "second")
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(1)))
+  func cancellationWhileWaitingForStorePreventsMutation() async throws {
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let (resume, release) = AsyncStream<Void>.makeStream()
+    let store = SetupStore {
+      signal.yield()
+      for await _ in resume { break }
+    }
+    let service = InboxService(
+      keychain: store, client: GitHubClient { reply($0) }, queue: nil)
+    let setup = RepositorySetup(repository: nil, service: service)
+    setup.token = "fixture"
+    await setup.discover()
+    let task = Task { await setup.connect() }
+    for await _ in started { break }
+    setup.dismiss()
+    #expect(setup.committing)
+    release.finish()
+    await task.value
+    #expect(!setup.committing)
+    #expect(await store.writes == 0)
+    #expect(setup.repository == nil)
   }
 }

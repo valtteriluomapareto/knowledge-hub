@@ -235,12 +235,15 @@ The app and share extension use the same SwiftUI editor for GitHub saves and
 recovery-only Copy Markdown. Only the app manages repository setup.
 
 - Use a separate, initialized private repository with a writable default branch.
-  The public source repository is never a capture destination. Configure a fine-grained
-  token for only that private repository with Contents read and write. This permission
-  covers the entire repository. An initial metadata check does not prove write access.
+  The public source repository is never a capture destination. Configure an expiring
+  fine-grained token for only that private repository with Contents read and write.
+  This permission covers the entire repository. An initial metadata check does
+  not prove write access.
 - Discover private repositories with the token before asking for a destination.
   Preselect only a single match. Connect rechecks the selection before storing
-  the account. Switching repositories can reuse the saved token.
+  the account. Switching repositories can reuse the saved token. Check that Back,
+  dismissing the picker and replacing the token all require fresh discovery.
+  After a failed confirmation with a new token, paste it again to retry.
 - The app and extension sign with the same Keychain group in `App/Keychain.entitlements`.
   Both Info plists have to resolve to that same group. The account is device-only and
   available while unlocked. Disconnect removes it locally. Revoke the token on GitHub

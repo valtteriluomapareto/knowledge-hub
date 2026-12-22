@@ -4,7 +4,7 @@ import Security
 
 protocol AccountStore: Sendable {
   func read() async throws -> GitHubAccount?
-  func store(_ account: GitHubAccount) async throws
+  func store(_ account: GitHubAccount, ifCurrent: @Sendable () throws -> Void) async throws
   func remove() async throws
 }
 
@@ -41,16 +41,18 @@ actor AccountKeychain: AccountStore {
     return account
   }
 
-  func store(_ account: GitHubAccount) throws {
+  func store(_ account: GitHubAccount, ifCurrent: @Sendable () throws -> Void = {}) throws {
     try Task.checkCancellation()
     let search = try query()
     let values: [String: Any] = [
       kSecAttrAccessible as String: kSecAttrAccessibleWhenUnlockedThisDeviceOnly,
       kSecValueData as String: try JSONEncoder().encode(account),
     ]
+    try ifCurrent()
     var status = SecItemUpdate(search as CFDictionary, values as CFDictionary)
     if status == errSecItemNotFound {
       let item = search.merging(values) { _, new in new }
+      try ifCurrent()
       status = SecItemAdd(item as CFDictionary, nil)
     }
     guard status == errSecSuccess else { throw CaptureFailure.keychain }
