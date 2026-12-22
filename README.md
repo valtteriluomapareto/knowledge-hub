@@ -54,7 +54,7 @@ In the share sheet, for files over 1,000,000 bytes tap **Queue on iPhone** and o
 to finish uploading. In the app, use **Save to GitHub** for all sizes. This keeps large uploads out of the share extension.
 
 If GitHub accepts an upload but verification fails, **Save unconfirmed**
-shows the reason immediately. The file may already be on GitHub. Restore access
+shows the reason immediately when available. The file may already be on GitHub. Restore access
 and use **Check and retry** to check the original path before uploading again.
 
 ### Large attachments
