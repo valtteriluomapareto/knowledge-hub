@@ -82,7 +82,11 @@ private struct ShareSheet: View {
                 systemImage: "exclamationmark.circle"
               ).font(
                 .title2.bold())
-              Text(error.message).foregroundStyle(Hub.muted)
+              Text(
+                error == .attachmentTooLarge
+                  ? "The share sheet accepts up to 10 MB. For files up to 40 MB, enable Allow large attachments in Knowledge Hub Settings and use the paperclip in the app."
+                  : error.message
+              ).foregroundStyle(Hub.muted)
               MainAction(title: "Done", action: close)
             }.padding(20)
           }

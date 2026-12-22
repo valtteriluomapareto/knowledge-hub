@@ -242,3 +242,13 @@ note and a web link with an image preview remains a link.
 Queue offline, terminate, reopen and reconnect. Interrupt after each GitHub write.
 Check that a retry reuses both paths, restores a missing file and stops on a
 replacement. Verify the app leaves unresolved work intact when clearing History.
+
+For large attachments, test the default 10 MB limit before enabling the toggle.
+Use both app pickers at 10,000,001, 39,999,999, 40,000,000 and 40,000,001 bytes.
+The share sheet must continue to reject files over 10 MB with instructions for
+the app. Queue offline, disable the toggle, relaunch and confirm that the original
+payload still uploads exactly once. Compare the downloaded bytes before opening
+the note. Check a 10 MB upload at 2 Mb/s, a 40 MB upload spanning multiple lease
+renewals, a lost response, low disk space, cancellation and foreground recovery.
+Record device memory, storage and transfer time using synthetic data. Confirm
+protected temporary upload files disappear on completion and cancellation.
