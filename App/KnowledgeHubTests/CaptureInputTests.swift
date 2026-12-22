@@ -153,6 +153,7 @@ extension CaptureInputTests {
     let bytes = Data("\u{feff}title,value\r\n\"a,b\",12\r\n".utf8)
     try bytes.write(to: url)
     let provider = NSItemProvider()
+    provider.suggestedName = "Timetable.csv"
     func registerText() {
       provider.registerDataRepresentation(
         forTypeIdentifier: UTType.utf8PlainText.identifier, visibility: .all
@@ -176,6 +177,8 @@ extension CaptureInputTests {
       #expect(try Data(contentsOf: file.url) == bytes)
       #expect(file.info.label == "CSV")
     }
+    #expect(fromShare.attachment?.displayName == "Timetable.csv")
+    #expect(fromPicker.displayName == "private.CSV")
     #expect(fromShare.text.isEmpty)
   }
 

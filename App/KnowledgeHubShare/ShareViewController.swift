@@ -52,18 +52,16 @@ private struct ShareSheet: View {
   let close: () -> Void
 
   private var height: CGFloat {
-    if editor?.needsSetup == true { return 455 }
-    return switch editor?.session.state {
-    case nil: error == nil ? 180 : 400
-    case .finished(.saved): 370
-    case .finished: 580
-    default: 650
+    switch editor?.session.state {
+    case nil: error == nil ? 180 : 376
+    case .finished(.saved): 420
+    default: 654
     }
   }
 
   var body: some View {
     VStack(spacing: 0) {
-      Capsule().fill(.tertiary).frame(width: 38, height: 5).padding(.top, 8)
+      Capsule().fill(Hub.divider).frame(width: 38, height: 5).padding(.top, 8)
       if let editor {
         CaptureView(editor: editor, close: close)
       } else {
@@ -73,32 +71,34 @@ private struct ShareSheet: View {
           RoundButton(title: "Close", icon: "xmark", action: close)
         }.padding(.horizontal, 20).padding(.top, 8)
         if let error {
-          ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-              Label(
-                error == .attachmentTooLarge
-                  ? "File too large"
-                  : error == .invalidAttachment ? "Couldn’t read file" : "Can’t share this item",
-                systemImage: "exclamationmark.circle"
-              ).font(
-                .title2.bold())
-              Text(
-                error == .attachmentTooLarge
-                  ? "The share sheet accepts up to 10 MB. For files up to 40 MB, enable Allow large attachments in Knowledge Hub Settings and use the paperclip in the app."
-                  : error.message
-              ).foregroundStyle(Hub.muted)
-              MainAction(title: "Done", action: close)
-            }.padding(20)
+          HubPage {
+            Image(systemName: "xmark.circle").font(.title).foregroundStyle(Hub.error).padding(
+              .top, 24)
+            Text(
+              error == .attachmentTooLarge
+                ? "File too large"
+                : error == .invalidAttachment ? "Couldn’t read file" : "Can’t share this item"
+            ).font(.title.bold()).accessibilityAddTraits(.isHeader).padding(.vertical, 16)
+            Text(
+              error == .attachmentTooLarge
+                ? "The share sheet accepts up to 10 MB. For files up to 40 MB, enable Allow large attachments in Uplink Settings and use the paperclip in the app."
+                : error.message
+            ).font(.subheadline).foregroundStyle(Hub.muted)
+            Spacer(minLength: 24)
+            MainAction(title: "Done", action: close)
           }
         } else {
           ProgressView().frame(maxHeight: .infinity)
         }
       }
     }
+    .foregroundStyle(Hub.ink)
+    .buttonStyle(.plain)
     .frame(maxWidth: .infinity, maxHeight: height)
+    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30))
     .background {
       UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30)
-        .fill(Color(uiColor: .systemBackground)).ignoresSafeArea(edges: .bottom)
+        .fill(Hub.canvas).ignoresSafeArea(edges: .bottom)
     }
     .frame(maxHeight: .infinity, alignment: .bottom)
     .background(Color.black.opacity(0.18).ignoresSafeArea())

@@ -1,9 +1,9 @@
-# Knowledge Hub
+# Uplink – Knowledge Capture
 
 Save web links, selected text and files as Markdown notes in a private GitHub
-repository. Start a capture in the app or use the iPhone share sheet.
+repository. Open Uplink on your iPhone or start a capture from the share sheet.
 
-<img src="docs/images/first-use.png" width="240" alt="Knowledge Hub first use with a single Connect to GitHub button">
+<img src="docs/images/first-use.png" width="240" alt="Uplink first use with a single Connect to GitHub button">
 
 ## Try it
 
@@ -15,11 +15,13 @@ repository. Start a capture in the app or use the iPhone share sheet.
    The app and share extension use the same device-only Keychain item.
 4. Type a note, paste a link or tap the paperclip to add a file. Add an optional
    comment and tap **Save to GitHub**. Each save creates a Markdown file in
-   `inbox/` on the default branch.
-5. From another app tap **Share**, then **Knowledge Hub** (look under **More**
+   `inbox/` on the default branch. The save button stays above the keyboard.
+5. From another app tap **Share**, then **Uplink** (look under **More**
    if needed). The GitHub note retains the original shared URL even if you
-   edit the body. If prompted to connect first, finish setup in Knowledge Hub
+   edit the body. If prompted to connect first, finish setup in Uplink
    and share the item again.
+
+<img src="docs/images/new-capture.png" width="270" alt="New capture with link or text, optional comment and a private destination">
 
 ## Photos and documents
 
@@ -27,9 +29,10 @@ Select **Choose from Photos** or **Choose from Files** from the paperclip menu,
 or share from another app. Attach one nonempty regular file, including CSV, ZIP,
 spreadsheets, images and PDFs. If another app shares only a filename, a local
 URL or plain text, use **Choose from Files** to attach the original. Replacing or
-removing the attachment keeps your text and comment. The default limit is 10 MB (10,000,000 bytes). Add a comment if you like. Knowledge Hub keeps the bytes
+removing the attachment keeps your text and comment. The default limit is
+10 MB (10,000,000 bytes). Uplink keeps the bytes
 supplied by the sharing app, including embedded metadata such as location.
-In the share sheet, for files over 1,000,000 bytes tap **Queue on iPhone** and open Knowledge Hub
+In the share sheet, for files over 1,000,000 bytes tap **Queue on iPhone** and open Uplink
 to finish uploading. In the app, use **Save to GitHub** for all sizes. This keeps large uploads out of the share extension.
 
 ### Large attachments
@@ -37,7 +40,7 @@ to finish uploading. In the app, use **Save to GitHub** for all sizes. This keep
 In **Settings → Allow large attachments**, raise the limit for the app’s
 Photos and Files pickers to **40 MB (40,000,000 bytes)**. The switch is off
 by default. The share sheet always accepts up to 10 MB. For larger files
-use the paperclip inside Knowledge Hub. Turning the switch off leaves
+use the paperclip inside Uplink. Turning the switch off leaves
 previously accepted files available for upload and retry.
 
 Keep the app open and unlocked. A 40 MB upload needs about 53 MB of temporary
@@ -45,16 +48,17 @@ space in addition to the local file. Uploading and checking it transfers about
 93 MB before any retries. Large files also increase repository size, and
 repository rules may impose a lower limit.
 
-The file goes to `inbox/assets/<id>.<extension>`. The original name stays out of
-the path. Missing or unusual extensions use `.bin`. Some formats download
-when you follow the link. Knowledge Hub reads the file back
+The file goes to `inbox/assets/<id>.<extension>`. The editor displays the filename
+while the draft is open. Uplink leaves the name out of queue records and
+repository paths. Missing or unusual extensions use `.bin`. Some formats download
+when you follow the link. Uplink reads the file back
 and checks its contents before creating `inbox/<id>.md` with a relative link.
 History shows both paths while the save is pending. A retry rechecks the file
 and can restore it from the local copy. If the contents differ, the upload stops.
 The two writes are separate commits, so a failed note can leave a file in GitHub.
-Knowledge Hub never deletes that file.
+Uplink never deletes that file.
 
-<img src="docs/images/share-attachment.png" width="270" alt="Share editor with an example 2.4 MB PNG, comment and Queue on iPhone button">
+<img src="docs/images/share-attachment.png" width="270" alt="Share editor with an example 2.4 MB PDF, comment and Queue on iPhone button">
 
 ## Offline saves
 
@@ -63,7 +67,7 @@ the exact note and original private destination are stored on this device. **Sav
 means GitHub confirmed the write or the file matched byte for byte. If local storage
 fails, keep the editor open and try again. For text and links, **Copy Markdown** is available during save recovery only. It copies the visible body and comment, so copy the original URL separately if you edited it.
 
-Reopen Knowledge Hub while online and unlocked to resume. The app retries transient
+Reopen Uplink while online and unlocked to resume. The app retries transient
 failures while active. Reconnecting alone doesn’t wake a closed app. After an
 interruption it may take two minutes for an abandoned upload to become eligible.
 **Check and retry** checks the original path before writing and never overwrites a

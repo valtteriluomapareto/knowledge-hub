@@ -2,28 +2,37 @@ import KnowledgeHubCore
 import SwiftUI
 
 enum Hub {
-  static let ink = Color(
-    uiColor: UIColor { traits in
-      traits.userInterfaceStyle == .dark
-        ? .white : UIColor(red: 0.141, green: 0.122, blue: 0.129, alpha: 1)
-    })
-  static let muted = Color(
-    uiColor: UIColor { traits in
-      traits.userInterfaceStyle == .dark
-        ? .lightGray : UIColor(red: 0.384, green: 0.373, blue: 0.392, alpha: 1)
-    })
-  static let orange = Color(red: 0.941, green: 0.337, blue: 0.157)
-  static let panel = Color(uiColor: .secondarySystemBackground)
-  static let success = Color(
-    uiColor: UIColor { traits in
-      traits.userInterfaceStyle == .dark
-        ? .systemMint : UIColor(red: 0.09, green: 0.408, blue: 0.306, alpha: 1)
-    })
-  static let warning = Color(
-    uiColor: UIColor { traits in
-      traits.userInterfaceStyle == .dark
-        ? .systemOrange : UIColor(red: 0.69, green: 0.22, blue: 0.05, alpha: 1)
-    })
+  static let canvas = adaptive(0xF7F5EE, 0x17191C)
+  static let panel = adaptive(0xFFFFFF, 0x282B30)
+  static let ink = adaptive(0x25272A, 0xF7F5EE)
+  static let muted = adaptive(0x5D6065, 0xBBC0C5)
+  static let divider = adaptive(0xC9C8C0, 0x494D54)
+  static let success = adaptive(0x17684E, 0x78DBB0)
+  static let warning = adaptive(0xA33B16, 0xFFAB70)
+  static let error = adaptive(0xAF2636, 0xFF949C)
+  static let disabled = adaptive(0xE3E2DC, 0x33363B)
+  static let path = Font.custom("Menlo", size: 13, relativeTo: .footnote)
+
+  private static func adaptive(_ light: Int, _ dark: Int) -> Color {
+    Color(
+      uiColor: UIColor { traits in
+        let rgb = traits.userInterfaceStyle == .dark ? dark : light
+        return UIColor(
+          red: CGFloat(rgb >> 16) / 255, green: CGFloat(rgb >> 8 & 255) / 255,
+          blue: CGFloat(rgb & 255) / 255, alpha: 1)
+      })
+  }
+}
+
+extension View {
+  func hubPanel(padding: CGFloat = 16) -> some View {
+    self.padding(padding).frame(maxWidth: .infinity, alignment: .leading)
+      .background(Hub.panel, in: RoundedRectangle(cornerRadius: 16))
+  }
+}
+
+struct HubRule: View {
+  var body: some View { Hub.divider.frame(height: 1).accessibilityHidden(true) }
 }
 
 struct HubPage<Content: View>: View {
@@ -46,28 +55,11 @@ struct HubPage<Content: View>: View {
 }
 
 struct Brand: View {
-  var body: some View {
-    HStack(spacing: 6) {
-      BrandMark()
-      Text("Knowledge Hub").font(.headline.bold())
-    }
-  }
-}
+  var display = false
 
-struct BrandMark: View {
   var body: some View {
-    ZStack {
-      Path { path in
-        path.move(to: CGPoint(x: 7, y: 19))
-        path.addLine(to: CGPoint(x: 7, y: 23))
-        path.addQuadCurve(to: CGPoint(x: 11, y: 27), control: CGPoint(x: 7, y: 27))
-        path.addLine(to: CGPoint(x: 25, y: 27))
-        path.addQuadCurve(to: CGPoint(x: 29, y: 23), control: CGPoint(x: 29, y: 27))
-        path.addLine(to: CGPoint(x: 29, y: 19))
-      }.stroke(style: StrokeStyle(lineWidth: 3.3, lineCap: .round))
-      Image(systemName: "link").font(.system(size: 17, weight: .bold))
-        .foregroundStyle(Hub.orange).offset(y: -5)
-    }.frame(width: 36, height: 36).accessibilityHidden(true)
+    Image("Wordmark").resizable().scaledToFit().frame(maxWidth: display ? 248 : 100)
+      .accessibilityLabel("Uplink")
   }
 }
 
@@ -75,11 +67,13 @@ struct RoundButton: View {
   let title: String
   let icon: String
   let action: () -> Void
+  @Environment(\.isEnabled) private var enabled
 
   var body: some View {
     Button(action: action) {
-      Image(systemName: icon).font(.system(size: 18, weight: .medium))
-        .frame(width: 44, height: 44).background(Hub.panel, in: Circle())
+      Image(systemName: icon).font(.system(size: 16))
+        .foregroundStyle(enabled ? Hub.ink : Hub.muted)
+        .frame(width: 44, height: 44).background(enabled ? Hub.panel : Hub.disabled, in: Circle())
     }.accessibilityLabel(title)
   }
 }
@@ -93,19 +87,18 @@ struct MainAction: View {
 
   var body: some View {
     Button(action: action) {
-      HStack(spacing: 10) {
+      HStack(spacing: 8) {
         if busy {
-          ProgressView().tint(Color(uiColor: .systemBackground))
+          ProgressView().tint(Hub.canvas)
         } else if let icon {
           Image(systemName: icon)
         }
         Text(title).font(.headline)
       }
-      .foregroundStyle(enabled || busy ? Color(uiColor: .systemBackground) : Hub.muted)
-      .padding(.horizontal, 16).padding(.vertical, 12)
+      .foregroundStyle(enabled || busy ? Hub.canvas : Hub.muted)
+      .padding(12)
       .frame(maxWidth: .infinity, minHeight: 56)
-      .background(enabled || busy ? Hub.ink : Hub.panel, in: Capsule())
-
+      .background(enabled || busy ? Hub.ink : Hub.disabled, in: RoundedRectangle(cornerRadius: 12))
     }.buttonStyle(PrimaryStyle()).disabled(busy)
   }
 
@@ -122,19 +115,21 @@ extension Repository {
 
 struct RepositoryLabel: View {
   let repository: Repository
-  var picker = false
+  var compact = false
 
   var body: some View {
-    HStack(spacing: 12) {
-      Image(systemName: "lock").foregroundStyle(Hub.muted)
-      VStack(alignment: .leading, spacing: picker ? 5 : 2) {
-        Text(verbatim: repository.displayName).font(.callout.weight(.semibold))
-        HStack(spacing: 5) {
-          if picker { Image(systemName: "arrow.triangle.branch") }
-          Text(verbatim: repository.branch + (picker ? " / inbox/" : " / inbox"))
-        }.font(.subheadline).foregroundStyle(Hub.muted)
+    HStack(spacing: compact ? 8 : 12) {
+      Image(systemName: "lock").font(compact ? .footnote : .body)
+      let layout =
+        compact
+        ? AnyLayout(HStackLayout(spacing: 8))
+        : AnyLayout(VStackLayout(alignment: .leading, spacing: 4))
+      layout {
+        Text(verbatim: repository.displayName).font(
+          compact ? .footnote.weight(.semibold) : .subheadline.weight(.semibold))
+        Text(verbatim: repository.branch + " / inbox").font(Hub.path).foregroundStyle(Hub.muted)
       }
-      Spacer(minLength: 0)
+      if !compact { Spacer(minLength: 0) }
     }
     .fixedSize(horizontal: false, vertical: true)
     .accessibilityElement(children: .combine)
@@ -145,8 +140,8 @@ extension CaptureFailure {
   var message: String {
     switch self {
     case .invalidAttachment:
-      "Share a readable, nonempty file, a web link or selected text."
-    case .multipleAttachments: "Select one file at a time."
+      "Choose a nonempty file that your iPhone can read. You can also share a web link or selected text."
+    case .multipleAttachments: "Select one file at a time and share it again."
     case .attachmentTooLarge: "Choose a file up to 10 MB (10,000,000 bytes)."
     case .missingAttachment:
       "The original file is unavailable. Restore the matching attachment in GitHub, then check again."
@@ -157,7 +152,7 @@ extension CaptureFailure {
     case .invalidSettings, .authentication: "Check that the token is complete and hasn’t expired."
     case .accessDenied:
       "Check repository access and the token’s Contents read and write permission."
-    case .unconfigured: "Open Knowledge Hub to connect a private repository."
+    case .unconfigured: "Open Uplink to connect a private repository."
     case .keychain: "Can’t access Keychain. Unlock your iPhone and try again."
     case .unsafeDestination: "This repository is no longer available as a private destination."
     case .destinationChanged:

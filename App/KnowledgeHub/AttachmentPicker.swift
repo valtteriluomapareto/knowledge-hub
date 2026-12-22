@@ -14,7 +14,9 @@ struct AttachmentPicker: ViewModifier {
 
   func body(content: Content) -> some View {
     content
-      .confirmationDialog("Attach a photo or file", isPresented: $showingSources) {
+      .confirmationDialog(
+        "Attach a photo or file", isPresented: $showingSources, titleVisibility: .visible
+      ) {
         Button("Choose from Photos") { photos = true }
         Button("Choose from Files") { files = true }
       }

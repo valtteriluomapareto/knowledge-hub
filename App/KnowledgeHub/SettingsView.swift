@@ -29,14 +29,19 @@ struct SettingsView: View {
         Text("Settings").font(.headline)
         Spacer()
         Color.clear.frame(width: 44, height: 44)
-      }.padding(.vertical, 8)
+      }.padding(.top, 24)
       switch setup.page {
       case .connected:
         if let repo = setup.repository { connected(repo) }
       case .token: tokenEntry
       case .loading:
-        heading("Finding repositories")
-        ProgressView().frame(maxWidth: .infinity).padding(.top, 40)
+        Spacer()
+        VStack(spacing: 16) {
+          ProgressView().controlSize(.large)
+          Text("Finding repositories").font(.title.bold()).accessibilityAddTraits(.isHeader)
+          Text("Checking access on GitHub…").foregroundStyle(Hub.muted)
+        }.frame(maxWidth: .infinity).multilineTextAlignment(.center)
+        Spacer()
       case .picker:
         if let choices = setup.choices, !choices.repositories.isEmpty {
           picker(choices.repositories)
@@ -51,6 +56,14 @@ struct SettingsView: View {
         retry(failure == .offline ? "Can’t reach GitHub" : "Can’t connect", failure.message)
       }
     }
+    .safeAreaInset(edge: .bottom, spacing: 0) {
+      if setup.page == .connected {
+        MainAction(title: "Done", busy: setup.committing) { dismiss() }
+          .padding(.horizontal, 20).padding(.vertical, 12).background(Hub.canvas)
+      }
+    }
+    .background(Hub.canvas.ignoresSafeArea())
+    .presentationDragIndicator(.visible)
     .onChange(of: scenePhase) { if scenePhase != .active { setup.revealed = false } }
     .disabled(setup.committing)
     .interactiveDismissDisabled(setup.committing)
@@ -59,7 +72,9 @@ struct SettingsView: View {
       Button("Cancel", role: .cancel) {}
       Button("Disconnect", role: .destructive) { Task { await setup.disconnect() } }
     } message: {
-      Text("This removes the token from this iPhone. Notes in GitHub will stay there.")
+      Text(
+        "This removes the token from this iPhone. Notes in GitHub and pending captures stay in place."
+      )
     }
   }
 
@@ -80,14 +95,18 @@ struct SettingsView: View {
 
   @ViewBuilder private var tokenEntry: some View {
     heading(setup.repository == nil ? "Connect GitHub" : "Update token")
-    caption("Paste a fine-grained personal access token to find your private repositories.")
+    caption("Use a fine-grained personal access token to find your private repositories.")
     Text("Personal access token").font(.subheadline.weight(.semibold)).padding(.top, 20)
     HStack {
       Group {
         if setup.revealed {
-          TextField("Personal access token", text: $setup.token)
+          TextField(
+            "Personal access token", text: $setup.token,
+            prompt: Text("Paste token").foregroundColor(Hub.muted))
         } else {
-          SecureField("Personal access token", text: $setup.token)
+          SecureField(
+            "Personal access token", text: $setup.token,
+            prompt: Text("Paste token").foregroundColor(Hub.muted))
         }
       }
       .privacySensitive()
@@ -101,9 +120,10 @@ struct SettingsView: View {
           .foregroundStyle(Hub.muted).frame(width: 44, height: 44)
       }.accessibilityLabel(setup.revealed ? "Hide token" : "Show token")
     }
-    .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 54)
-    .background(Hub.panel, in: RoundedRectangle(cornerRadius: 15)).padding(.top, 8)
-    caption("Give the token read and write access to Contents for the repository you want to use.")
+    .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 56)
+    .background(Hub.panel, in: RoundedRectangle(cornerRadius: 16)).padding(.top, 8)
+    caption("Allow read and write access to Contents for your notes repository.")
+    HubRule().padding(.top, 16)
     DisclosureGroup("How to create a token", isExpanded: $instructions) {
       VStack(alignment: .leading, spacing: 10) {
         Text(
@@ -113,12 +133,13 @@ struct SettingsView: View {
           Link("Create token on GitHub ↗", destination: url).fontWeight(.semibold)
         }
       }.font(.subheadline).padding(.vertical, 10)
-    }.font(.callout.weight(.medium)).padding(.vertical, 14)
+    }.font(.headline).padding(.vertical, 20)
+    HubRule()
     Spacer(minLength: 32)
     HStack(spacing: 10) {
       Image(systemName: "lock")
-      Text("Your token is saved in Keychain only after you connect a repository.")
-    }.font(.footnote).foregroundStyle(Hub.muted).padding(.horizontal, 12).padding(.bottom, 22)
+      Text("Your token is stored in Keychain on this iPhone only after you connect a repository.")
+    }.font(.footnote).foregroundStyle(Hub.muted).padding(.bottom, 20)
     MainAction(title: "Continue") { discover() }.disabled(!validInput)
   }
 
@@ -132,11 +153,8 @@ struct SettingsView: View {
       lookup?.cancel()
       setup.editToken()
     } label: {
-      HStack(spacing: 7) {
-        Text("Use a different token")
-        Image(systemName: "chevron.right").font(.footnote)
-      }.font(.callout.weight(.medium)).frame(minHeight: 44)
-    }.padding(.top, 8)
+      Text("Use a different token").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+    }
   }
 
   @ViewBuilder private func picker(_ repositories: [Repository]) -> some View {
@@ -145,7 +163,7 @@ struct SettingsView: View {
       repositories.count == 1
         ? "Your token can access one private repository. Confirm where to save your notes."
         : "Select a private repository. Notes go in the inbox/ folder on its default branch.")
-    Divider().padding(.top, 24)
+    HubRule().padding(.top, 16)
     LazyVStack(spacing: 0) {
       ForEach(repositories, id: \.id) { repo in
         let selected = setup.selection == repo
@@ -153,19 +171,19 @@ struct SettingsView: View {
           setup.selection = repo
         } label: {
           HStack {
-            RepositoryLabel(repository: repo, picker: true)
-            Image(systemName: selected ? "checkmark.circle.fill" : "circle")
-              .font(.title2).foregroundStyle(selected ? Hub.orange : Color(uiColor: .tertiaryLabel))
+            RepositoryLabel(repository: repo)
+            Image(systemName: selected ? "checkmark.circle" : "circle")
+              .font(.title2).foregroundStyle(selected ? Hub.success : Hub.muted)
               .accessibilityHidden(true)
-          }.padding(.vertical, 10).frame(minHeight: 77).contentShape(Rectangle())
+          }.padding(.vertical, 10).frame(minHeight: 78).contentShape(Rectangle())
         }.accessibilityAddTraits(selected ? .isSelected : [])
-        Divider()
+        HubRule()
       }
     }
     differentToken
     Spacer(minLength: 24)
     MainAction(
-      title: setup.committing ? "Connecting…" : "Connect", icon: "lock", busy: setup.committing
+      title: setup.committing ? "Connecting…" : "Connect", busy: setup.committing
     ) {
       Task { await setup.connect() }
     }.disabled(setup.selection == nil)
@@ -187,11 +205,11 @@ struct SettingsView: View {
           HStack {
             Text(title).fixedSize()
             Spacer(minLength: 8)
-            Text(verbatim: value).foregroundStyle(Hub.muted).fixedSize()
+            Text(verbatim: value).font(.subheadline).foregroundStyle(Hub.muted).fixedSize()
           }
           VStack(alignment: .leading, spacing: 6) {
             Text(title).fontWeight(.medium)
-            Text(verbatim: value).foregroundStyle(Hub.muted)
+            Text(verbatim: value).font(.subheadline).foregroundStyle(Hub.muted)
               .fixedSize(horizontal: false, vertical: true)
           }.frame(maxWidth: .infinity, alignment: .leading)
         }
@@ -200,73 +218,81 @@ struct SettingsView: View {
         Spacer(minLength: 0)
         Image(systemName: "chevron.right").font(.footnote).foregroundStyle(Hub.muted)
       }
-    }.font(.callout).padding(.vertical, 8).frame(minHeight: value == nil ? 54 : 62)
+    }.padding(.vertical, 8).frame(minHeight: 50)
       .contentShape(Rectangle())
   }
 
   @ViewBuilder private func connected(_ repo: Repository) -> some View {
     heading("GitHub")
-    Label("Private repository connected", systemImage: "checkmark")
-      .foregroundStyle(Hub.success).font(.callout.weight(.medium)).padding(.top, 12)
-    Divider().padding(.top, setup.verified != nil || setup.error != nil ? 16 : 32)
-    row("Repository", "lock", value: repo.displayName)
-    Divider()
-    row("Branch", "arrow.triangle.branch", value: repo.branch)
-    Divider()
-    row("Folder", "folder", value: "inbox/")
-    Divider().padding(.bottom, 13)
-    Button {
-      lookup = Task { await setup.checkConnection() }
-    } label: {
-      row(setup.checking ? "Checking…" : "Check connection", "checkmark.shield")
+    if setup.error == nil && setup.verified == nil && !setup.checking {
+      Label("Private repository connected", systemImage: "checkmark.circle")
+        .foregroundStyle(Hub.success).font(.headline).padding(.top, 8)
     }
-    .disabled(setup.checking)
-    if let verified = setup.verified, setup.error == nil {
-      VStack(alignment: .leading, spacing: 5) {
-        Label("Private repository verified", systemImage: "checkmark.circle")
-          .font(.callout.weight(.semibold)).foregroundStyle(Hub.success)
-        Text(verbatim: "ID \(verified.id) · \(verified.fullName) · \(verified.branch)")
-        Text("Write access is unverified until you save a note.").foregroundStyle(Hub.muted)
-      }.font(.footnote).padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Hub.success.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
-    } else if let error = setup.error {
-      VStack(alignment: .leading, spacing: 5) {
-        Label(
-          error == .offline ? "Can’t reach GitHub" : "Connection issue",
-          systemImage: "exclamationmark.circle"
+    VStack(alignment: .leading, spacing: 16) {
+      VStack(spacing: 0) {
+        row("Repository", "lock", value: repo.displayName)
+        HubRule()
+        row("Branch", "arrow.triangle.branch", value: repo.branch)
+        HubRule()
+        row("Folder", "folder", value: "inbox/")
+      }.padding(.horizontal, 16).hubPanel(padding: 0)
+      VStack(spacing: 0) {
+        Button {
+          lookup = Task { await setup.checkConnection() }
+        } label: {
+          row(setup.checking ? "Checking…" : "Check connection", "checkmark.circle")
+        }.disabled(setup.checking)
+        HubRule()
+        Button {
+          discover(saved: true)
+        } label: {
+          row("Change repository", "folder")
+        }
+        HubRule()
+        Button {
+          lookup?.cancel()
+          setup.editToken()
+        } label: {
+          row("Update token", "key")
+        }
+      }.padding(.horizontal, 16).hubPanel(padding: 0)
+      if let error = setup.error {
+        VStack(alignment: .leading, spacing: 6) {
+          Label(
+            error == .offline ? "Can’t reach GitHub" : "Connection issue",
+            systemImage: "xmark.circle"
+          )
+          .font(.headline).foregroundStyle(Hub.error)
+          Text(error.message).font(.subheadline).foregroundStyle(Hub.muted)
+        }.hubPanel()
+      } else if let verified = setup.verified {
+        VStack(alignment: .leading, spacing: 6) {
+          Label("Private repository verified", systemImage: "checkmark.circle")
+            .font(.headline).foregroundStyle(Hub.success)
+          Text(verbatim: "ID \(verified.id) · \(verified.displayName) · \(verified.branch)")
+          Text("Write access is unverified until you save a note.")
+        }.font(.footnote).foregroundStyle(Hub.muted).hubPanel()
+      }
+      VStack(spacing: 6) {
+        Text(
+          "The app and share extension use the same token. Disconnecting leaves your notes in GitHub."
         )
-        .font(.callout.weight(.semibold)).foregroundStyle(Hub.warning)
-        Text(error.message).font(.subheadline)
-      }.padding(12).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Hub.warning.opacity(0.08), in: RoundedRectangle(cornerRadius: 16))
-    }
-    Button {
-      lookup?.cancel()
-      discover(saved: true)
-    } label: {
-      row("Change repository", "folder")
-    }
-    Button {
-      lookup?.cancel()
-      setup.editToken()
-    } label: {
-      row("Update token", "key")
-    }
-    caption(
-      "The app and share extension use the same token. Disconnecting removes it from this iPhone and leaves your notes in GitHub."
-    )
-    Button("Disconnect repository") {
-      lookup?.cancel()
-      confirmDisconnect = true
-    }
-    .font(.headline).foregroundStyle(Hub.warning).frame(minHeight: 48).padding(.top, 16)
-    Divider().padding(.vertical, 12)
-    Toggle("Allow large attachments", isOn: $allowLarge)
-      .font(.callout.weight(.medium)).tint(Hub.orange)
-    caption(
-      "Raise the in-app limit from 10 MB to 40 MB. Large files use more data and grow your repository. Keep the app open during upload. Sharing from other apps stays limited to 10 MB."
-    )
-    Spacer(minLength: 24)
-    MainAction(title: "Done", busy: setup.committing) { dismiss() }
+        .font(.subheadline).foregroundStyle(Hub.muted)
+        Button("Disconnect repository") {
+          lookup?.cancel()
+          confirmDisconnect = true
+        }.font(.headline).foregroundStyle(Hub.error).frame(maxWidth: .infinity, minHeight: 44)
+      }
+      Toggle(isOn: $allowLarge) {
+        VStack(alignment: .leading, spacing: 4) {
+          Text("Allow large attachments").font(.callout.weight(.medium))
+          Text("40 MB in Uplink · 10 MB in Share").font(.footnote).foregroundStyle(Hub.muted)
+          if allowLarge {
+            Text("Large files use more data and repository space. Keep Uplink open during upload.")
+              .font(.footnote).foregroundStyle(Hub.muted)
+          }
+        }
+      }.tint(Hub.success).hubPanel(padding: 12)
+    }.padding(.top, 16)
   }
 }

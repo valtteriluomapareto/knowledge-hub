@@ -72,9 +72,12 @@ public struct AttachmentInfo: Codable, Sendable {
 /// The provider URL expires when its callback returns. Only this protected draft outlives it.
 public final class StagedAttachment: Sendable {
   public let info: AttachmentInfo
+  /// For the open draft only. The queue and Markdown use AttachmentInfo instead.
+  public let displayName: String
   let url: URL
 
-  init(info: AttachmentInfo, url: URL) {
+  init(info: AttachmentInfo, url: URL, displayName: String) {
+    self.displayName = displayName
     self.info = info
     self.url = url
   }
@@ -84,7 +87,7 @@ public final class StagedAttachment: Sendable {
 extension CaptureQueue {
   public func stage(
     _ url: URL, as kind: AttachmentInfo.Kind, fallbackExtension: String? = nil,
-    allowLarge: Bool = false
+    suggestedName: String? = nil, allowLarge: Bool = false
   ) throws -> StagedAttachment {
     let source: FileHandle
     let size: Int
@@ -128,7 +131,9 @@ extension CaptureQueue {
       let info = try AttachmentInfo(
         kind: kind == .file ? known ?? .file : kind,
         url: target, size: size, digest: digest, suffix: ext)
-      return StagedAttachment(info: info, url: target)
+      let name = suggestedName.map { ($0 as NSString).lastPathComponent } ?? ""
+      return StagedAttachment(
+        info: info, url: target, displayName: name.isEmpty ? url.lastPathComponent : name)
     } catch {
       try? FileManager.default.removeItem(at: target)
       throw error

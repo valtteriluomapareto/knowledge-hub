@@ -14,28 +14,28 @@ struct HistoryView: View {
         Text("History").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
         Spacer()
         RoundButton(title: "Close history", icon: "xmark") { dismiss() }
-      }.padding(.vertical, 16)
+      }.padding(.top, 24).padding(.bottom, 24)
       if history.failed {
-        Label(
-          "Couldn’t update history. Unlock this device and try again.",
-          systemImage: "exclamationmark.circle"
-        )
-        .foregroundStyle(Hub.warning).padding(.bottom)
+        VStack(alignment: .leading, spacing: 8) {
+          Label("Couldn’t update history", systemImage: "xmark.circle")
+            .font(.headline).foregroundStyle(Hub.error)
+          Text("Unlock this iPhone and try again.").font(.subheadline).foregroundStyle(Hub.muted)
+        }.hubPanel().padding(.bottom, 16)
       }
       if !history.loaded {
         ProgressView().frame(maxWidth: .infinity)
       } else if history.items.isEmpty && !history.failed {
         Spacer()
         VStack(spacing: 16) {
-          Image(systemName: "tray.and.arrow.down").font(.largeTitle).foregroundStyle(Hub.orange)
-            .frame(width: 80, height: 80).background(Hub.orange.opacity(0.1), in: Circle())
+          Image(systemName: "square.and.arrow.down").font(.largeTitle)
+            .frame(width: 82, height: 82).background(Hub.panel, in: Circle())
           Text("No captures yet").font(.title2.bold())
           Text("Notes saved or queued on this iPhone will appear here.")
             .foregroundStyle(Hub.muted)
         }.padding(.horizontal, 24).multilineTextAlignment(.center).frame(maxWidth: .infinity)
         Spacer()
       } else {
-        LazyVStack(alignment: .leading, spacing: 14) {
+        LazyVStack(alignment: .leading, spacing: 12) {
           ForEach(history.items) { item in
             HistoryRow(item: item, busy: history.retrying.contains(item.id)) {
               Task { await history.retry(item.id, session: session) }
@@ -45,11 +45,14 @@ struct HistoryView: View {
         if history.items.contains(where: { $0.state == .saved }) {
           Button("Clear completed history", systemImage: "trash") { confirmClear = true }
             .disabled(history.clearing)
-            .font(.callout.weight(.medium)).frame(maxWidth: .infinity, minHeight: 52).padding(
+            .font(.headline).foregroundStyle(Hub.error).frame(maxWidth: .infinity, minHeight: 44)
+            .padding(
               .vertical, 12)
         }
       }
     }
+    .background(Hub.canvas.ignoresSafeArea())
+    .presentationDragIndicator(.visible)
     .confirmationDialog(
       "Clear completed history?", isPresented: $confirmClear, titleVisibility: .visible
     ) {
@@ -58,7 +61,7 @@ struct HistoryView: View {
       }
     } message: {
       Text(
-        "Only saved entries on this iPhone will be removed. Pending captures and files in GitHub will stay where they are."
+        "Only saved receipts on this iPhone will be removed. Pending captures and files in GitHub will stay where they are."
       )
     }
     .task(id: phase) {
@@ -78,19 +81,19 @@ struct HistoryRow: View {
 
   private var status: (String, String, Color) {
     switch item.state {
-    case .queued: ("Queued", "tray.and.arrow.down", Hub.ink)
+    case .queued: ("Queued", "clock", Hub.warning)
     case .uploading: ("Uploading", "arrow.up.circle", Hub.ink)
-    case .saved: ("Saved", "checkmark.circle.fill", Hub.success)
+    case .saved: ("Saved", "checkmark.circle", Hub.success)
     case .paused: ("Paused", "pause.circle", Hub.warning)
-    case .failed: ("Failed", "exclamationmark.circle", Hub.warning)
-    case .conflicted: ("File conflict", "exclamationmark.triangle", Hub.warning)
+    case .failed: ("Failed", "xmark.circle", Hub.error)
+    case .conflicted: ("File conflict", "exclamationmark.triangle", Hub.error)
     case .unconfirmed: ("Unconfirmed", "questionmark.circle", Hub.warning)
     }
   }
 
   private var guidance: String? {
     switch item.state {
-    case .queued: return "Keep the app open while online to resume."
+    case .queued: return "Keep Uplink open while online to resume."
     case .uploading: return "An interrupted upload can take up to two minutes to resume."
     case .saved: return nil
     case .conflicted:
@@ -101,7 +104,7 @@ struct HistoryRow: View {
   }
 
   var body: some View {
-    VStack(alignment: .leading, spacing: 9) {
+    VStack(alignment: .leading, spacing: 8) {
       ViewThatFits(in: .horizontal) {
         HStack {
           badge.fixedSize()
@@ -124,7 +127,7 @@ struct HistoryRow: View {
           branch
         }
       }
-      Text(verbatim: item.path).font(.footnote.monospaced()).textSelection(.enabled)
+      Text(verbatim: item.path).font(Hub.path).textSelection(.enabled)
         .foregroundStyle(Hub.muted)
       if let path = item.attachmentPath {
         Label(
@@ -132,7 +135,7 @@ struct HistoryRow: View {
             ? "Attachment previously verified" : "Attachment pending verification",
           systemImage: "paperclip"
         ).font(.footnote.weight(.medium))
-        Text(verbatim: path).font(.footnote.monospaced()).textSelection(.enabled).foregroundStyle(
+        Text(verbatim: path).font(Hub.path).textSelection(.enabled).foregroundStyle(
           Hub.muted)
       }
       if let reason = item.reason, item.state == .queued || item.state == .unconfirmed {
@@ -152,26 +155,22 @@ struct HistoryRow: View {
             Label(
               busy ? "Checking…" : item.uncertain ? "Check and retry" : "Retry",
               systemImage: "arrow.clockwise")
-          }.font(.callout.bold()).frame(minHeight: 44)
+          }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
         }.disabled(busy)
       }
     }
     .fixedSize(horizontal: false, vertical: true)
-    .frame(maxWidth: .infinity, alignment: .leading).padding(16)
-    .background(Hub.panel, in: RoundedRectangle(cornerRadius: 18))
+    .hubPanel()
     .accessibilityElement(children: .contain)
   }
 
   private var badge: some View {
-    Label(status.0, systemImage: status.1).font(.subheadline.bold()).foregroundStyle(status.2)
+    Label(status.0, systemImage: status.1).font(.subheadline.weight(.semibold)).foregroundStyle(
+      status.2)
   }
   private var branch: some View {
-    Label {
-      Text(verbatim: item.repository.branch)
-    } icon: {
-      Image(systemName: "arrow.triangle.branch")
-    }
-    .font(.subheadline).foregroundStyle(Hub.muted)
+    Text(verbatim: item.repository.branch)
+      .font(.subheadline).foregroundStyle(Hub.muted)
   }
 
   private var date: some View {

@@ -132,6 +132,21 @@ extension RepositorySetupTests {
 }
 
 extension RepositorySetupTests {
+  @MainActor @Test func failedRecheckReplacesVerifiedStatus() async throws {
+    let store = AccountKeychain(service: "test-\(UUID())")
+    let repo = Repository(id: 7, fullName: "ava/notes", branch: "main")
+    try await store.store(GitHubAccount(repository: repo, token: "fixture"))
+    let service = InboxService(keychain: store, client: GitHubClient { reply($0) })
+    let setup = RepositorySetup(repository: repo, service: service)
+    await setup.checkConnection()
+    #expect(setup.verified == repo)
+    try await store.remove()
+    await setup.checkConnection()
+    #expect(setup.verified == nil)
+    #expect(setup.error != nil)
+    #expect(setup.repository == repo)
+  }
+
   @Test func connectionCheckIsReadOnlyAndRejectsLateSuccess() async throws {
     let store = AccountKeychain(service: "test-\(UUID())")
     let repo = Repository(id: 7, fullName: "ava/notes", branch: "main")

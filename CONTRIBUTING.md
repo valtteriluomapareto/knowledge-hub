@@ -1,4 +1,4 @@
-# Contributing to Knowledge Hub
+# Contributing to Uplink
 
 ## Local setup
 
@@ -107,6 +107,13 @@ The app declares `ITSAppUsesNonExemptEncryption` as Boolean `false` in
 Keychain and file protection. CryptoKit hashes attachments to verify integrity.
 Recheck [Apple’s export guidance](https://developer.apple.com/documentation/security/complying-with-encryption-export-regulations)
 before adding cryptography or dependencies that change this assessment.
+
+## App identity
+
+The app and share extension appear as **Uplink**. Keep the KnowledgeHub scheme,
+targets and bundle identifiers stable. Edit the light and dark layers in
+[AppIcon.icon](App/KnowledgeHub/AppIcon.icon) with Icon Composer. Both targets
+load the wordmark from [Brand.xcassets](App/Shared/Brand.xcassets).
 
 ## Changing the editor
 
