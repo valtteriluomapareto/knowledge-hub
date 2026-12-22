@@ -209,6 +209,9 @@ uses two spaces and a 100-character line length. [SwiftLint](.swiftlint.yml)
 checks a focused set of correctness rules.
 
 Check first use on a clean simulator. The only action should be **Connect to GitHub**.
+Open setup and check that Privacy Policy and Support reach the published
+Uplink pages. Repeat in connected Settings and Update token with large text
+and VoiceOver. Confirm the token is masked after returning to the app.
 Share a public link before setup and confirm Done dismisses without saving.
 After setup test links and selected text with a comment. Check that normal and
 queued captures have no copy action. Simulate a failed save, copy the Markdown
