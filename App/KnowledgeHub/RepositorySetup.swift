@@ -40,7 +40,8 @@ final class RepositorySetup {
   private(set) var committing = false
   var selection: Repository?
   private(set) var verified: Repository?
-  private(set) var checking = false
+  private var checkID: UUID?
+  var checking: Bool { checkID != nil }
 
   private(set) var pending = PendingCaptures()
 
@@ -63,16 +64,17 @@ final class RepositorySetup {
 
   func checkConnection() async {
     guard page == .connected, let repository, !checking, !committing else { return }
-    checking = true
-    defer { checking = false }
+    let id = UUID()
+    checkID = id
+    defer { if checkID == id { checkID = nil } }
     verified = nil
     error = nil
     do {
       let result = try await service.checkConnection(repository)
-      guard self.repository == result, page == .connected, !Task.isCancelled else { return }
+      guard checkID == id, !Task.isCancelled else { return }
       verified = result
     } catch {
-      guard self.repository == repository, page == .connected, !Task.isCancelled else { return }
+      guard checkID == id, !Task.isCancelled else { return }
       self.error = error as? CaptureFailure ?? .unavailable
     }
   }
@@ -98,6 +100,8 @@ final class RepositorySetup {
   }
 
   private func endAttempt() {
+    checkID = nil
+    verified = nil
     attempt?.cancel()
     attempt = nil
     choices = nil
@@ -113,7 +117,6 @@ final class RepositorySetup {
 
   func editToken() {
     dismiss()
-    verified = nil
     error = nil
     usingSavedToken = false
     page = .token
@@ -135,7 +138,6 @@ final class RepositorySetup {
     endAttempt()
     let attempt = DiscoveryAttempt()
     self.attempt = attempt
-    verified = nil
     revealed = false
     page = .loading
     error = nil
@@ -183,6 +185,7 @@ final class RepositorySetup {
 
   func disconnect() async {
     guard !committing, page == .connected else { return }
+    endAttempt()
     committing = true
     defer { committing = false }
     do {

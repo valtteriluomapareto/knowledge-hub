@@ -252,12 +252,11 @@ struct SettingsView: View {
   @ViewBuilder private func connected(_ repo: Repository) -> some View {
     heading("GitHub")
     if setup.error == nil && setup.verified == nil && !setup.checking {
-      Label("Private repository connected", systemImage: "checkmark.circle")
-        .foregroundStyle(Hub.success).font(.headline).padding(.top, 8)
+      Text("Saved destination").font(.headline).foregroundStyle(Hub.muted).padding(.top, 8)
     }
     VStack(alignment: .leading, spacing: 16) {
       VStack(spacing: 0) {
-        row("Repository", "lock", value: repo.displayName)
+        row("Repository", "book.closed", value: repo.displayName)
         HubRule()
         row("Branch", "arrow.triangle.branch", value: repo.branch)
         HubRule()

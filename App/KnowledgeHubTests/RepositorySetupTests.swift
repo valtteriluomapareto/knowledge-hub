@@ -459,3 +459,76 @@ extension RepositorySetupTests {
     #expect(setup.repository == nil)
   }
 }
+
+extension RepositorySetupTests {
+  @MainActor
+  @Test(arguments: [
+    CaptureFailure.unsafeDestination, .offline, .authentication,
+  ])
+  func checksReflectCurrentAccess(failure: CaptureFailure) async throws {
+    let store = SetupStore()
+    let repo = Repository(id: 7, fullName: "ava/notes", branch: "main")
+    try await store.store(GitHubAccount(repository: repo, token: "fixture"), ifCurrent: {})
+    let client = GitHubClient { request in
+      await store.recordRequest()
+      guard await store.requests == 2 else { return reply(request) }
+      switch failure {
+      case .offline: throw URLError(.notConnectedToInternet)
+      case .authentication: return .init(status: 401, data: Data())
+      default:
+        let json =
+          #"{"id":7,"full_name":"ava/notes","private":false,"visibility":"public","default_branch":"main"}"#
+        return .init(status: 200, data: Data(json.utf8))
+      }
+    }
+    let service = InboxService(keychain: store, client: client, queue: nil)
+    let setup = RepositorySetup(repository: repo, service: service)
+    #expect(setup.verified == nil && setup.error == nil)
+    await setup.checkConnection()
+    #expect(setup.verified == repo)
+    await setup.checkConnection()
+    #expect(setup.repository == repo)
+    #expect(setup.error == failure)
+    #expect(setup.verified == nil)
+    await setup.checkConnection()
+    #expect(setup.verified == repo)
+    #expect(setup.error == nil)
+    await setup.discover(useSaved: true)
+    #expect(setup.verified == nil)
+    setup.back()
+    #expect(setup.page == .connected)
+    #expect(setup.verified == nil)
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+  func lateCheckAfterBackCannotReplaceCurrentResult(oldSuccess: Bool) async throws {
+    let store = SetupStore()
+    let repo = Repository(id: 7, fullName: "ava/notes", branch: "main")
+    try await store.store(GitHubAccount(repository: repo, token: "fixture"), ifCurrent: {})
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let (resume, release) = AsyncStream<Void>.makeStream()
+    defer { release.finish() }
+    let client = GitHubClient { request in
+      await store.recordRequest()
+      let first = await store.requests == 1
+      if first {
+        signal.yield()
+        for await _ in resume { break }
+      }
+      return first == oldSuccess ? reply(request) : .init(status: 401, data: Data())
+    }
+    let service = InboxService(keychain: store, client: client, queue: nil)
+    let setup = RepositorySetup(repository: repo, service: service)
+    let task = Task { await setup.checkConnection() }
+    for await _ in started { break }
+    #expect(setup.checking)
+    setup.editToken()
+    setup.back()
+    #expect(!setup.checking)
+    await setup.checkConnection()
+    release.finish()
+    await task.value
+    #expect(setup.verified == (oldSuccess ? nil : repo))
+    #expect(setup.error == (oldSuccess ? .authentication : nil))
+  }
+}
