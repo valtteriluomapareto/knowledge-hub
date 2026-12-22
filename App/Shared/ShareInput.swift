@@ -4,14 +4,14 @@ import UniformTypeIdentifiers
 
 @MainActor
 enum ShareInput {
-  private static func webLink(_ providers: [NSItemProvider]) async -> Capture? {
+  private static func webLink(_ providers: [NSItemProvider]) async throws -> Capture? {
     for provider in providers
     where provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
       && !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
     {
       guard !Task.isCancelled else { return nil }
       if let value = await string(from: provider, type: .url),
-        let url = URL(string: value), Capture.isWebURL(url), !Task.isCancelled
+        let url = try Capture.standaloneLink(value), !Task.isCancelled
       {
         return Capture(text: url.absoluteString, sourceURL: url)
       }
@@ -19,21 +19,26 @@ enum ShareInput {
     return nil
   }
 
-  private static func text(_ providers: [NSItemProvider], fallback: String?) async -> Capture? {
+  private static func text(_ providers: [NSItemProvider], fallback: String?) async throws
+    -> Capture?
+  {
     for provider in providers
     where provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
       guard !Task.isCancelled else { return nil }
-      if let text = await string(from: provider, type: .plainText), let capture = plainText(text) {
+      if let text = await string(from: provider, type: .plainText),
+        let capture = try plainText(text)
+      {
         return capture
       }
     }
-    return plainText(fallback)
+    return try plainText(fallback)
   }
 
-  private static func plainText(_ text: String?) -> Capture? {
+  private static func plainText(_ text: String?) throws -> Capture? {
     guard !Task.isCancelled, let text else { return nil }
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
     guard !trimmed.isEmpty, !trimmed.lowercased().hasPrefix("file:/") else { return nil }
+    _ = try Capture.standaloneLink(text)
     return Capture(text: text)
   }
 
@@ -67,7 +72,7 @@ extension ShareInput {
     queue: CaptureQueue? = InboxService.sharedQueue, allowLarge: Bool = false
   ) async throws -> Capture {
     // A shared page may include a preview image, even on a separate provider.
-    if let link = await webLink(providers) { return link }
+    if let link = try await webLink(providers) { return link }
     try Task.checkCancellation()
     let files = providers.filter {
       fileType($0) != nil || $0.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
@@ -100,7 +105,7 @@ extension ShareInput {
       try Task.checkCancellation()
       return Capture(attachment: file)
     }
-    guard let draft = await text(providers, fallback: fallback) else {
+    guard let draft = try await text(providers, fallback: fallback) else {
       throw CaptureFailure.invalidAttachment
     }
     return draft

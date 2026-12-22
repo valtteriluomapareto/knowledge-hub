@@ -28,6 +28,7 @@ public struct GitHubAccount: Codable, Sendable, CustomStringConvertible,
 
 public enum CaptureFailure: String, Codable, Error, Equatable, Sendable {
   case invalidAttachment, attachmentTooLarge, multipleAttachments, missingAttachment
+  case linkCredentials
   case storage, uploadStorage, invalidCapture, tooLarge, invalidSettings, unconfigured, keychain
   case authentication, accessDenied, unavailable, unsafeDestination, destinationChanged
   case offline, rateLimited, rejected
@@ -68,6 +69,7 @@ public struct InboxNote: Sendable {
     else {
       throw CaptureFailure.invalidCapture
     }
+    try capture.validateLinkCredentials()
     self.repository = repository
     self.id = id
     self.created = created

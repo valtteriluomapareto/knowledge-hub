@@ -1,0 +1,113 @@
+import Foundation
+
+extension Capture {
+  /// Only standalone links are interpreted. Foundation can otherwise turn prose into a URL.
+  public static func standaloneLink(_ text: String) throws -> URL? {
+    let candidate = text.trimmingCharacters(in: .whitespacesAndNewlines)
+    let prefix = candidate.prefix(8).lowercased()
+    guard prefix.hasPrefix("http://") || prefix == "https://",
+      !candidate.contains(where: \.isWhitespace), let url = URL(string: candidate)
+    else { return nil }
+    try rejectCredentials(url)
+    return isWebURL(url) ? url : nil
+  }
+
+  private static func rejectCredentials(_ url: URL) throws {
+    if url.user != nil || url.password != nil { throw CaptureFailure.linkCredentials }
+  }
+
+  public func validateLinkCredentials() throws {
+    if let sourceURL { try Self.rejectCredentials(sourceURL) }
+    _ = try Self.standaloneLink(text)
+    _ = try Self.standaloneLink(comment)
+  }
+
+  /// A proposed replacement for explicit review, never a silent rewrite.
+  public func cleaningSensitiveLinks() throws -> Capture? {
+    if let sourceURL { try Self.rejectCredentials(sourceURL) }
+    let source = try sourceURL.flatMap(Self.cleaned) ?? sourceURL
+    func replacing(_ field: String) throws -> String {
+      var result = field
+      if let sourceURL, source != sourceURL {
+        result = try Self.cleanCopies(of: sourceURL.absoluteString, in: field)
+      }
+      let link = try Self.standaloneLink(result)
+      return try link.flatMap(Self.cleaned)?.absoluteString ?? result
+    }
+    let body = try replacing(text)
+    let annotation = try replacing(comment)
+    guard source != sourceURL || body != text || annotation != comment else {
+      return nil
+    }
+    return Capture(
+      text: body, comment: annotation, sourceURL: source, attachment: attachment)
+  }
+
+  // The source may also appear inside a redirect URL or quoted in edited prose.
+  // Read through appended parameters so we never leave a partial token behind.
+  private static func cleanCopies(of source: String, in field: String) throws -> String {
+    let pieces = field.components(separatedBy: source)
+    var result = pieces[0]
+    for piece in pieces.dropFirst() {
+      // A redirect's next query item belongs to the outer URL.
+      let embedded = result.last == "="
+      var suffix = piece.prefix {
+        !$0.isWhitespace && !"<>\"".contains($0) && !(embedded && "&#".contains($0))
+      }
+      while let last = suffix.last, ".,;:!?)]}".contains(last) { suffix.removeLast() }
+      guard let url = URL(string: source + suffix), let clean = try cleaned(url) else {
+        throw CaptureFailure.invalidCapture
+      }
+      result += clean.absoluteString
+      result += piece[suffix.endIndex...]
+    }
+    return result
+  }
+
+  private static func sensitive(_ field: Substring) -> Bool {
+    let raw = String(field.prefix(while: { $0 != "=" }))
+    let key = (raw.removingPercentEncoding ?? raw).lowercased().filter {
+      $0.isLetter || $0.isNumber
+    }
+    return [
+      "key", "apikey", "auth", "authorization", "sig", "signature", "password", "passwd",
+      "secret", "clientsecret", "code", "invite", "invitation", "reset", "session", "sessionid",
+      "credential", "jwt", "otp", "ticket", "policy", "keypairid",
+    ].contains(key)
+      || key.hasSuffix("token") || key.hasSuffix("signature")
+      || ["resetcode", "invitecode", "authcode"].contains(key)
+      || key.hasPrefix("xamz") || key.hasPrefix("xgoog")
+  }
+
+  private static func isOpaqueFragment(_ fragment: String) -> Bool {
+    guard fragment.count >= 20, !fragment.contains(where: \.isWhitespace) else { return false }
+    // A lowercase, hyphenated section heading is usually a plain document anchor.
+    return !(fragment.contains("-") && fragment.allSatisfy { $0 == "-" || $0.isLowercase })
+  }
+
+  private static func cleaned(_ url: URL) throws -> URL? {
+    guard var parts = URLComponents(url: url, resolvingAgainstBaseURL: false) else {
+      throw CaptureFailure.invalidCapture
+    }
+    var changed = false
+    if let query = parts.percentEncodedQuery {
+      // Preserve the original spelling, order, duplicate keys and escaped delimiters.
+      let fields = query.split(separator: "&", omittingEmptySubsequences: false)
+      let kept = fields.filter { !sensitive($0) }
+      if kept.count != fields.count {
+        parts.percentEncodedQuery = kept.isEmpty ? nil : kept.joined(separator: "&")
+        changed = true
+      }
+    }
+    if let fragment = parts.fragment,
+      fragment.split(whereSeparator: { "?&/".contains($0) }).contains(where: sensitive)
+        || isOpaqueFragment(fragment)
+    {
+      parts.fragment = nil
+      changed = true
+    }
+    guard changed else { return nil }
+    guard let clean = parts.url else { throw CaptureFailure.invalidCapture }
+    return clean
+  }
+}

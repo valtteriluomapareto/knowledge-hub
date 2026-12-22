@@ -487,3 +487,15 @@ extension QueueTests {
     }
   }
 }
+
+extension InboxTests {
+  @Test(arguments: [
+    "https://someone@example.org", "  HtTP://:demo@example.org/p\n",
+    "https://s%40mple:demo@example.org/",
+  ])
+  func standaloneCredentialsCannotEnterNote(_ link: String) {
+    #expect(throws: CaptureFailure.linkCredentials) {
+      try InboxNote(capture: Capture(text: link), repository: repo)
+    }
+  }
+}
