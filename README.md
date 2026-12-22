@@ -107,7 +107,16 @@ stay in the device-only Keychain. Confirmed notes leave a local receipt containi
 the ID, time and destination. The app removes the local body and file
 after confirmation. Deleting the app can remove pending captures.
 
-Settings lets you change the repository, replace the token, or disconnect locally.
+The recovery screen explains what blocked the upload and keeps its original
+repository and branch visible. If GitHub rejects the token, use **Settings →
+Update token** in Uplink and retry from History. A 404 can mean the token
+lacks repository access. Check the original destination and permissions.
+In the share sheet, **Done** closes a stored capture without discarding it.
+For a large shared file, open Uplink to finish the upload.
+
+Settings shows pending counts and original destinations before you switch.
+A warning appears if any records can’t be read. You can also replace the token
+or disconnect locally.
 See [GitHub capture integration](CONTRIBUTING.md#github-capture-integration) for
 signing, permissions and device checks.
 

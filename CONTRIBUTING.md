@@ -287,6 +287,13 @@ after Back, and that setup preserves a draft. With a slow connection, go back
 during discovery and check that late results do not reopen the picker. Try an
 interrupted save, verify its displayed path, and retry without creating a duplicate.
 
+Check recovery in the app and share extension with synthetic captures. For a
+rejected token, confirm the app opens Update token and the share sheet offers
+Done with instructions to return to Uplink. Check that offline, rate-limited,
+missing-repository and deferred large-file receipts each explain the next step.
+Before switching repositories, verify the pending count and original branches.
+After switching, the existing capture must keep the original destination and path.
+
 ### Attachment acceptance on a signed iPhone
 
 Use synthetic files and a disposable private repository. In New capture, type
