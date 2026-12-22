@@ -213,3 +213,74 @@ extension CaptureEditorTests {
     #expect(editor.draft.markdown == "Body\n\nComment")
   }
 }
+
+private struct LinkAccount: AccountStore {
+  let repository: Repository
+  func read() async throws -> GitHubAccount? {
+    GitHubAccount(repository: repository, token: "fixture")
+  }
+  func store(_ account: GitHubAccount) async throws { Issue.record("Unexpected account write") }
+  func remove() async throws { Issue.record("Unexpected account removal") }
+}
+
+extension CaptureEditorTests {
+  @Test(arguments: [true, false]) func linkChoiceControlsEverySavedCopy(clean: Bool) async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    let queue = CaptureQueue(directory: dir)
+    let source = try #require(URL(string: "https://example.org/view?x=a%26b&token=synthetic"))
+    let service = InboxService(
+      keychain: LinkAccount(repository: repo),
+      client: GitHubClient { _ in
+        throw URLError(.notConnectedToInternet)
+      }, queue: queue)
+    let editor = CaptureEditor(
+      draft: Capture(text: source.absoluteString, comment: "Keep", sourceURL: source),
+      service: service)
+    await editor.refresh()
+    await editor.save()
+    let cancelled = try #require(editor.linkReview)
+    editor.linkReview = nil
+    await editor.resolve(cancelled, remove: true)
+    #expect(editor.draft.sourceURL == source)
+    #expect(try queue.entries().isEmpty)
+    await editor.save()
+    let stale = try #require(editor.linkReview)
+    editor.draft.comment = "Revised"
+    await editor.resolve(stale, remove: false)
+    #expect(try queue.entries().isEmpty)
+    await editor.save()
+    let review = try #require(editor.linkReview)
+    await editor.resolve(review, remove: clean)
+    let note = try #require(editor.session.note)
+    #expect(editor.session.state == .finished(.queued))
+    let expected = clean ? "https://example.org/view?x=a%26b" : source.absoluteString
+    #expect(editor.draft.sourceURL?.absoluteString == expected)
+    #expect(editor.draft.markdown == expected + "\n\nRevised")
+    let body = String(decoding: note.bytes, as: UTF8.self)
+    #expect(body.contains("synthetic") == !clean)
+    #expect(body.contains("source_url: \"\(expected)\""))
+    await editor.session.retry()
+    #expect(try queue.read(note.id).bytes == note.bytes)
+    #expect(try queue.entries().count == 1)
+  }
+
+  @Test func credentialedInputNeverEnablesRecoveryCopy() async throws {
+    let service = InboxService(
+      keychain: LinkAccount(repository: repo),
+      client: GitHubClient { _ in
+        Issue.record("Unexpected network request")
+        throw CaptureFailure.offline
+      }, queue: nil)
+    let editor = CaptureEditor(draft: Capture(text: "ordinary"), service: service)
+    await editor.refresh()
+    await editor.save()
+    #expect(editor.offersCopy)
+    editor.draft.text = "https://person@example.org/"
+    #expect(!editor.offersCopy)
+    await editor.save()
+    #expect(editor.session.lastError == .linkCredentials)
+    #expect(!editor.offersCopy)
+    #expect(editor.session.note == nil)
+  }
+}

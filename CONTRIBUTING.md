@@ -293,6 +293,10 @@ Mac off, share a public URL and selected text separately, add comments and verif
 file per capture under `inbox/`. Check the original URL after editing the body, compare
 the bytes, try an offline save, and verify that disconnecting in the app removes
 extension access. The hosted Keychain test runs in the app process only.
+In both hosts use synthetic links only. Check a URL with an embedded username,
+a signed query, an ordinary fragment and an edited source. Cancel the review,
+then choose removal. Verify the preview, recovery copy, source metadata, Markdown
+and offline retry all use the chosen version. Repeat with explicit original save.
 Check that Close warns before losing edits, that updating the token starts masked
 after Back, and that setup preserves a draft. With a slow connection, go back
 during discovery and check that late results do not reopen the picker. Try an

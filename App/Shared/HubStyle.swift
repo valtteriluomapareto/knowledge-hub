@@ -147,6 +147,7 @@ extension CaptureFailure {
       "The original file is unavailable. Restore the matching attachment in GitHub, then check again."
     case .uploadStorage: "Your capture is on this device. Free up space and retry the upload."
     case .storage: "Couldn’t keep a local copy. Check device storage and try again."
+    case .linkCredentials: "Remove the username or password from the link before saving."
     case .invalidCapture: "Add a link or text before saving."
     case .tooLarge: "This note is too large. Shorten it to less than 1 MB."
     case .invalidSettings, .authentication: "Check that the token is complete and hasn’t expired."
