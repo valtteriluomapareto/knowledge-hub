@@ -20,7 +20,8 @@ struct CaptureView: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   private var composing: Bool {
-    editor.loaded && !editor.needsSetup && (editor.session.state == .ready || saving)
+    editor.loaded && !editor.needsSetup && !editor.session.checkingConflict
+      && (editor.session.state == .ready || saving)
   }
 
   private var title: String {
@@ -49,6 +50,7 @@ struct CaptureView: View {
               shareSetup
             } else {
               switch editor.session.state {
+              case .saving where editor.session.checkingConflict: conflict
               case .ready, .saving:
                 if !sharing, !saving, let history, editor.uploads.title != nil {
                   UploadStatusButton(summary: editor.uploads, openHistory: history)
@@ -410,18 +412,59 @@ struct CaptureView: View {
   }
 
   @ViewBuilder private var conflict: some View {
-    Label("File conflict", systemImage: "exclamationmark.triangle")
-      .foregroundStyle(Hub.error).font(.headline).accessibilityAddTraits(.isHeader)
-    Text(
-      "A different file exists at this path. Nothing was overwritten. Check the original path in GitHub."
-    )
-    .padding(.top, 12)
-    preview
-    originalDestination
-    paths
+    let checking = editor.session.checkingConflict
+    VStack(alignment: .leading, spacing: 16) {
+      Label(
+        checking ? "Checking the original paths" : "File conflict",
+        systemImage: checking ? "arrow.clockwise" : "exclamationmark.triangle"
+      )
+      .font(.subheadline.weight(.semibold))
+      .foregroundStyle(checking ? Hub.ink : Hub.error)
+      .accessibilityAddTraits(.isHeader)
+      if let attachment = editor.draft.attachment {
+        Text("\(attachment.info.label) attachment").font(.title.bold())
+      } else {
+        Text(verbatim: editor.draft.markdown).font(.title.bold()).lineLimit(4)
+      }
+      Text(checking ? "Uplink will compare the existing files first." : ConflictCheck.guidance)
+        .foregroundStyle(Hub.muted)
+      if let failure = editor.session.lastError {
+        Text(failure.message).font(.subheadline).foregroundStyle(Hub.warning)
+      }
+      if let note = editor.session.note {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(verbatim: "\(note.repository.displayName) · \(note.repository.branch)")
+            .font(.headline)
+          HubRule()
+          if let attachment = note.attachment?.info {
+            Text("Attachment").font(.footnote)
+            Text(verbatim: "inbox/" + attachment.relativePath(note.id))
+              .font(Hub.path).textSelection(.enabled)
+          }
+          Text("Note").font(.footnote)
+          Text(verbatim: note.path).font(Hub.path).textSelection(.enabled)
+        }.hubPanel()
+      }
+      if let source = editor.draft.sourceURL, source.absoluteString != editor.draft.text {
+        Text("Copy the original source separately.").font(.footnote)
+        Text(verbatim: source.absoluteString).font(.subheadline).textSelection(.enabled)
+      }
+      Text("Kept on this iPhone.").font(.subheadline).foregroundStyle(Hub.muted)
+    }
     Spacer(minLength: 20)
-    copyButton
-    MainAction(title: sharing ? "Done" : "New capture", action: finish)
+    if queueOnly {
+      Text("Open Uplink → History to check the original files after repair.")
+        .foregroundStyle(Hub.muted)
+    } else {
+      ConflictCheck(busy: checking) {
+        operation = Task { await editor.session.retry() }
+      }
+    }
+    copyButton.padding(.top, 10)
+    if !checking {
+      Button(sharing ? "Done" : "New capture", action: finish)
+        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+    }
   }
 
   private var preview: some View {

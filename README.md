@@ -128,7 +128,13 @@ signing, permissions and device checks.
 or need attention. It shows counts without note contents. Tap the summary or
 the clock to see History for both the app and share extension, newest first. Each row keeps the original time, repository, branch and
 path. **Retry** and **Check and retry** can upload a missing file. A file with
-different contents stays untouched. **Clear completed history** forgets only
+different contents stays untouched. After a **File conflict**, automatic retries
+stop. Move the different file aside in GitHub or restore its matching contents.
+Choose **Check and retry** in the editor or History to compare the original
+paths again. Uplink can upload missing files and accept exact matches. If it
+cannot confirm the repair, retry manually when ready.
+
+**Clear completed history** forgets only
 local saved receipts. It never removes pending work or GitHub files.
 
 In Settings, **Check connection** reads repository metadata and checks the

@@ -97,7 +97,7 @@ struct HistoryRow: View {
     case .uploading: return "An interrupted upload can take up to two minutes to resume."
     case .saved: return nil
     case .conflicted:
-      return "A different file exists. Check the original path in GitHub. Nothing was overwritten."
+      return busy || item.isCheckingConflict(at: Date()) ? nil : ConflictCheck.guidance
     case .unconfirmed: return "Check the original path and upload if missing."
     case .paused, .failed:
       if item.reason == .authentication || item.reason == .accessDenied {
@@ -142,7 +142,7 @@ struct HistoryRow: View {
         Text(verbatim: path).font(Hub.path).textSelection(.enabled).foregroundStyle(
           Hub.muted)
       }
-      if let reason = item.reason, item.state == .queued || item.state == .unconfirmed {
+      if let reason = item.reason, [.queued, .unconfirmed, .conflicted].contains(item.state) {
         Text(reason.message).font(.subheadline).foregroundStyle(Hub.warning)
       }
       if let guidance {
@@ -152,7 +152,9 @@ struct HistoryRow: View {
         Text("Save unconfirmed. Checking may upload a missing file.").font(
           .subheadline.weight(.medium))
       }
-      if [.queued, .unconfirmed, .failed, .paused].contains(item.state) {
+      if item.state == .conflicted {
+        ConflictCheck(busy: busy || item.isCheckingConflict(at: Date()), retry: retry)
+      } else if [.queued, .unconfirmed, .failed, .paused].contains(item.state) {
         Button(action: retry) {
           HStack {
             if busy { ProgressView() }

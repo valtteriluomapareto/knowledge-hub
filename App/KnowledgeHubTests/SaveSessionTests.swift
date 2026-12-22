@@ -142,3 +142,21 @@ extension SaveSessionTests {
     #expect(session.state == .finished(.saved(commit: nil)))
   }
 }
+
+extension SaveSessionTests {
+  @Test func repairedConflictRetriesTheOriginalCaptureOnlyOnRequest() async throws {
+    var attempts: [InboxNote] = []
+    let session = SaveSession { note, recheck in
+      attempts.append(note)
+      return recheck ? .saved(commit: nil) : .conflict
+    }
+    await session.save(Capture(text: "preserve this"), to: repo)
+    #expect(session.state == .finished(.conflict))
+    #expect(attempts.count == 1)
+    await session.retry()
+    #expect(session.state == .finished(.saved(commit: nil)))
+    #expect(attempts.count == 2)
+    #expect(attempts.first?.id == attempts.last?.id)
+    #expect(attempts.first?.bytes == attempts.last?.bytes)
+  }
+}

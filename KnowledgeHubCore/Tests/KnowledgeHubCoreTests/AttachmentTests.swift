@@ -559,3 +559,46 @@ extension AttachmentTests {
     #expect(await server.writes == (after >= 4 ? [path(note)] : []))
   }
 }
+
+extension AttachmentTests {
+  @Test(arguments: [false, true], [false, true])
+  func explicitConflictRepairComparesBothPathsBeforeCreatingMissingFiles(
+    missingAsset: Bool, missingNote: Bool
+  ) async throws {
+    defer { clean() }
+    let note = try enqueue()
+    let asset = path(note)
+    let other = Data("different".utf8)
+    await server.replace(asset, with: other)
+    #expect(await deliver(note.id) == .conflict)
+    let relaunched = CaptureQueue(directory: folder)
+    let account = GitHubAccount(repository: repo, token: "fixture")
+    #expect(await relaunched.deliver(note.id, client: server.client) { account } == .conflict)
+    await server.replace(asset, with: nil)
+    await server.replace(note.path, with: other)
+    #expect(await relaunched.deliver(note.id, client: server.client) { account } == .conflict)
+    let unavailable = GitHubClient { [server] request in
+      if request.url?.path.hasSuffix(note.path) == true && request.httpMethod == "GET" {
+        return .init(status: 503, data: Data())
+      }
+      return try await server.respond(request)
+    }
+    #expect(await relaunched.deliver(note.id, client: unavailable) { account } == .conflict)
+    #expect(try queue.read(note.id).reason == .unavailable)
+    #expect(await server.writes.isEmpty)
+    #expect(try Data(contentsOf: queue.payload(note.id)) == sample)
+    #expect(try queue.read(note.id).bytes == note.bytes)
+    await server.replace(asset, with: missingAsset ? nil : sample)
+    await server.replace(note.path, with: missingNote ? nil : note.bytes)
+    let result = await relaunched.deliver(note.id, client: server.client) { account }
+    guard case .saved = result else {
+      Issue.record("The repaired capture should have become a receipt")
+      return
+    }
+    let expected = (missingAsset ? [asset] : []) + (missingNote ? [note.path] : [])
+    #expect(await server.writes == expected)
+    #expect(try queue.read(note.id).state == .saved)
+    #expect(try queue.read(note.id).bytes == nil)
+    #expect(!FileManager.default.fileExists(atPath: queue.payload(note.id).path))
+  }
+}

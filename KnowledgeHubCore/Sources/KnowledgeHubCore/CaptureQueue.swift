@@ -21,6 +21,10 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
   var attempts = 0
   public internal(set) var uncertain = false
 
+  public func isCheckingConflict(at date: Date) -> Bool {
+    state == .conflicted && owner != nil && (nextAttempt ?? .distantPast) > date
+  }
+
   public func isDue(at date: Date) -> Bool {
     switch state {
     case .queued, .uploading, .unconfirmed:
@@ -30,6 +34,7 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
   }
 
   mutating func record(_ outcome: SaveOutcome, now: Date) {
+    let checkingConflict = state == .conflicted
     owner = nil
     nextAttempt = nil
     reason = nil
@@ -56,6 +61,12 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
         state = .paused
       default: state = .failed
       }
+    }
+    // Only successful repair lifts a conflict. An interrupted or inconclusive
+    // check must never opt the capture back into automatic delivery.
+    if checkingConflict && state != .saved {
+      state = .conflicted
+      if outcome == .unconfirmed { reason = .unavailable }
     }
     if state == .queued || state == .unconfirmed {
       let delay = reason == .rateLimited ? 60 : min(60, 2 << min(5, max(0, attempts - 1)))
@@ -189,7 +200,10 @@ public struct CaptureQueue: Sendable {
         guard entry.isDue(at: now) else { return nil }
       }
       switch entry.state {
-      case .saved, .conflicted: return nil
+      case .saved: return nil
+      case .conflicted:
+        guard trigger == .manual, !entry.isCheckingConflict(at: now) else { return nil }
+        if entry.owner != nil { entry.uncertain = true }
       case .uploading:
         guard entry.isDue(at: now) else { return nil }
         entry.uncertain = true
@@ -197,7 +211,8 @@ public struct CaptureQueue: Sendable {
       }
       entry.owner = UUID()
       entry.attempts += 1
-      entry.state = .uploading
+      // Retain manual-only eligibility on disk even if the owner dies.
+      if entry.state != .conflicted { entry.state = .uploading }
       if entry.attachment != nil { entry.attachmentVerified = false }
       entry.nextAttempt = now.addingTimeInterval(120)
       try write(entry)
@@ -211,7 +226,8 @@ public struct CaptureQueue: Sendable {
     do {
       try locked {
         var current = try read(claim.id)
-        guard current.owner == claim.owner, !current.isDue(at: now) else {
+        guard current.owner == claim.owner, let deadline = current.nextAttempt, deadline > now
+        else {
           throw CancellationError()
         }
         if let verified { current.attachmentVerified = verified }
@@ -312,18 +328,18 @@ public struct CaptureQueue: Sendable {
         guard latest.token == account.token else { throw CaptureFailure.authentication }
         try renew(entry)
       }
+      let note = InboxNote(entry: entry, bytes: bytes)
+      let recheck = entry.state == .conflicted || entry.attempts > 1
       if let info = entry.attachment, let path = entry.attachmentPath {
         if let stop = try await client.ensureAttachment(
           info, path: path, repository: entry.repository,
-          account: account, local: payload(entry.id))
+          account: account, local: payload(entry.id), existingNote: recheck ? note : nil)
         {
           return stop
         }
         try renew(entry, verified: true)
       }
-      return try await client.saveNote(
-        InboxNote(entry: entry, bytes: bytes), using: account,
-        recheck: entry.attempts > 1)
+      return try await client.saveNote(note, using: account, recheck: recheck)
     } catch let write as GitHubClient.UnverifiedWrite {
       do { try renew(entry, uncertain: true) } catch { return .unconfirmed }
       return .failed(write.reason)
