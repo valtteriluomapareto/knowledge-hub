@@ -16,11 +16,35 @@ public struct GitHubClient: Sendable {
     let data: Data
     let hasNext: Bool
     var verified: Bool?
+    private var throttled = false
 
     init(status: Int, data: Data, hasNext: Bool = false) {
       self.status = status
       self.data = data
       self.hasNext = hasNext
+    }
+
+    init(http: HTTPURLResponse, data: Data) {
+      self.init(
+        status: http.statusCode, data: data,
+        hasNext: Self.hasNextPage(http.value(forHTTPHeaderField: "Link")))
+      guard status == 403 else { return }
+      // A reset time is present even when the caller still has quota.
+      let remaining = http.value(forHTTPHeaderField: "X-RateLimit-Remaining")
+      let retry = http.value(forHTTPHeaderField: "Retry-After")
+      throttled = remaining == "0" || (retry.flatMap(Int.init) ?? -1) >= 0
+    }
+
+    var failure: CaptureFailure {
+      switch status {
+      case 401: .authentication
+      case 403: throttled ? .rateLimited : .accessDenied
+      case 404: .unavailable
+      case 429: .rateLimited
+      case 408, 500..<600: .unavailable
+      case 300..<400: .unsafeDestination
+      default: .rejected
+      }
     }
 
     static func hasNextPage(_ link: String?) -> Bool {
@@ -111,9 +135,7 @@ public struct GitHubClient: Sendable {
       guard let response = response as? HTTPURLResponse, response.url == request.url else {
         throw CaptureFailure.unavailable
       }
-      var reply = Response(
-        status: response.statusCode, data: data,
-        hasNext: Response.hasNextPage(response.value(forHTTPHeaderField: "Link")))
+      var reply = Response(http: response, data: data)
       reply.verified = verified
       return reply
     }
@@ -213,7 +235,7 @@ public struct GitHubClient: Sendable {
       throw CaptureFailure.offline
     }
     try Task.checkCancellation()
-    guard response.status == 200 else { throw Self.failure(for: response.status) }
+    guard response.status == 200 else { throw response.failure }
     return response
   }
 
@@ -223,18 +245,6 @@ public struct GitHubClient: Sendable {
       let repo = metadata.destination, repo.fullName.lowercased() == name.lowercased()
     else { throw CaptureFailure.unsafeDestination }
     return repo
-  }
-
-  private static func failure(for status: Int) -> CaptureFailure {
-    switch status {
-    case 401: .authentication
-    case 403: .accessDenied
-    case 404: .unavailable
-    case 429: .rateLimited
-    case 408, 500..<600: .unavailable
-    case 300..<400: .unsafeDestination
-    default: .rejected
-    }
   }
 
   /// A retry must check the same file before attempting a second create.
@@ -309,7 +319,7 @@ public struct GitHubClient: Sendable {
       if status == 409 || status == 422 {
         rejection = status == 409 ? .unavailable : .rejected
       } else if (300..<500).contains(status) && status != 408 {
-        return .failed(Self.failure(for: status))
+        return .failed(response.failure)
       }
     }
     guard !Task.isCancelled else { return .unconfirmed }
@@ -344,7 +354,7 @@ public struct GitHubClient: Sendable {
     else { return .unknown }
     switch response.status {
     case 404: return .missing
-    case 401, 403, 429, 300..<400: throw Self.failure(for: response.status)
+    case 401, 403, 429, 300..<400: throw response.failure
     default: break
     }
     guard response.status == 200,
@@ -380,7 +390,7 @@ extension GitHubClient {
         guard let verified = response.verified else { return .unknown }
         return verified ? .matches : .different
       case 404: return .missing
-      case 401, 403, 429, 300..<400: throw Self.failure(for: response.status)
+      case 401, 403, 429, 300..<400: throw response.failure
       default: return .unknown
       }
     }
@@ -395,17 +405,19 @@ extension GitHubClient {
     var put = try request(for: repository.fullName, token: token, path: "/contents/" + path)
     put.httpMethod = "PUT"
     put.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    let status: Int?
+    let response: Response?
     do {
       let body = try info.makeUpload(from: local, branch: repository.branch)
       defer { try? FileManager.default.removeItem(at: body) }
       _ = try await connect(repository: repository, token: token)
       try Task.checkCancellation()
-      status = try await send(put, transfer: .upload(body))?.status
+      response = try await send(put, transfer: .upload(body))
     }
     try Task.checkCancellation()
-    if let status, (300..<500).contains(status), ![408, 409, 422].contains(status) {
-      return .failed(Self.failure(for: status))
+    if let response, (300..<500).contains(response.status),
+      ![408, 409, 422].contains(response.status)
+    {
+      return .failed(response.failure)
     }
     let verification: Inspection
     do {
@@ -416,7 +428,7 @@ extension GitHubClient {
     switch verification {
     case .matches: return nil
     case .different: return .conflict
-    case .missing: return status == 422 ? .failed(.rejected) : .unconfirmed
+    case .missing: return response?.status == 422 ? .failed(.rejected) : .unconfirmed
     case .unknown: return .unconfirmed
     }
   }
