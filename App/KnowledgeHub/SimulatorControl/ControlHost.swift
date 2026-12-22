@@ -40,6 +40,12 @@
     @MainActor func snapshot(id: UUID) throws -> LaunchSnapshot {
       let screen: String
       switch fixture {
+      case .newCapture:
+        guard editor.canSave else { throw CaptureFailure.invalidCapture }
+        screen = "capture"
+      case .saved:
+        guard case .finished(.saved) = editor.session.state else { throw CaptureFailure.rejected }
+        screen = "receipt"
       case .historyMixed:
         guard history.loaded && !history.failed,
           history.items.map(\.state) == [.queued, .unconfirmed, .saved]
@@ -69,6 +75,7 @@
           fixture == .historyMixed ? history.items : try editor.service.queue?.entries() ?? []
         snapshot.counts = Dictionary(grouping: entries, by: { $0.state.rawValue }).mapValues(
           \.count)
+        if case .finished(.saved) = editor.session.state { snapshot.outcome = "saved" }
         if case .finished(.unconfirmed) = editor.session.state { snapshot.outcome = "unconfirmed" }
       }
       return snapshot
@@ -113,6 +120,7 @@
           ProgressView()
         }
       }
+      .modifier(ShotStyle(enabled: shot))
       .environment(\.openURL, OpenURLAction { _ in .discarded })
       .onChange(of: phase) { if phase != .active { invalidate("inactive") } }
       .task {
@@ -134,6 +142,8 @@
         HistoryView(session: run.editor.session, history: run.history)
       case .repositoryPicker:
         SettingsView(setup: run.setup)
+      case .newCapture, .saved:
+        CaptureView(editor: run.editor, settings: {}, history: {}, attach: {})
       case .attachmentLarge, .saveUnconfirmed:
         CaptureView(editor: run.editor, close: { closed = true })
       }
@@ -192,6 +202,21 @@
       } catch is CancellationError {
         return
       } catch { fail() }
+    }
+  }
+
+  private struct ShotStyle: ViewModifier {
+    let enabled: Bool
+
+    func body(content: Content) -> some View {
+      if enabled {
+        content.preferredColorScheme(.light)
+          .dynamicTypeSize(.large)
+          .environment(\.locale, Locale(identifier: "en_US"))
+          .environment(\.timeZone, .gmt)
+      } else {
+        content
+      }
     }
   }
 

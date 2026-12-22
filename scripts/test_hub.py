@@ -11,6 +11,9 @@ import hub
 
 class CommandTests(unittest.TestCase):
     def setUp(self):
+        environment = patch.dict(hub.os.environ, HUB_BUNDLE_ID=hub.BUNDLE)
+        environment.start()
+        self.addCleanup(environment.stop)
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
@@ -47,7 +50,7 @@ class CommandTests(unittest.TestCase):
                         patch.object(hub, "target", return_value=("sim", self.root)), \
                         patch.object(hub, "launch", return_value=(self.fixture, self.run, "42")), \
                         patch.object(hub, "sim", return_value=f"{pid} 0 UIKitApplication:{hub.BUNDLE}[id]"), \
-                        patch.object(hub.time, "monotonic", side_effect=[0, 20]):
+                        patch.object(hub.time, "monotonic", side_effect=[0, 20] if reason == "timeout" else None, return_value=0):
                     hub.OUTPUT.mkdir(exist_ok=True)
                     (hub.OUTPUT / "sim.run").write_text(self.ticket.read_text())
                     with self.assertRaises(SystemExit) as failure:
@@ -64,14 +67,65 @@ class CommandTests(unittest.TestCase):
         self.path.write_text(json.dumps(self.state))
         with patch.object(hub, "sim", side_effect=changed):
             with self.assertRaisesRegex(SystemExit, "superseded"):
-                hub.ready("sim", self.root, self.ticket, (self.fixture, self.run, "42"), 1)
+                hub.ready("sim", self.root, self.ticket, (self.fixture, self.run, "42"), hub.time.monotonic() + 1)
+
+    def test_discovery_uses_wait_budget(self):
+        with patch.dict(hub.os.environ, HUB_SIMULATOR_UDID=self.run), \
+                patch.object(hub.time, "monotonic", side_effect=[10, 10.25, 11.1]), \
+                patch.object(hub, "sim", return_value=json.dumps({"devices": {
+                    "os": [dict(udid=self.run, state="Booted")]}})) as sim:
+            with self.assertRaisesRegex(SystemExit, "timed out"):
+                hub.main(["wait", "ready", "--timeout", "1"])
+            self.assertEqual(sim.call_count, 1)
+            self.assertEqual(sim.call_args.kwargs["timeout"], 0.75)
+
+    def test_bundle_and_build_identity(self):
+        installed = self.root / "installed"
+        built = self.root / "built"
+        for app in (installed, built):
+            app.mkdir()
+            (app / "KnowledgeHub").write_bytes(b"launcher")
+            (app / "KnowledgeHub.debug.dylib").write_bytes(b"ControlLaunch")
+        for bundle in (hub.BUNDLE, "test.uplink-local"):
+            calls = []
+            def simulator(*args, **kwargs):
+                calls.append(args)
+                if args[0] == "list":
+                    return json.dumps({"devices": {"os": [dict(udid=self.run, state="Booted")]}})
+                if args[0] == "get_app_container":
+                    return str(installed if args[-1] == "app" else self.root)
+                if args[0] == "launch":
+                    return bundle + ": 42"
+                return f"42 0 UIKitApplication:{bundle}[id]"
+
+            with patch.dict(hub.os.environ, HUB_SIMULATOR_UDID=self.run, HUB_BUNDLE_ID=bundle), \
+                    patch.object(hub, "sim", side_effect=simulator), \
+                    patch.object(hub, "OUTPUT", self.root):
+                hub.main(["launch", "--fixture", self.fixture])
+                self.assertEqual([call[2] for call in calls if call[0] == "get_app_container"],
+                                 [bundle, bundle])
+                self.assertEqual(calls[-1][3], bundle)
+                self.ticket.write_text(f"{self.fixture} {self.run} 42")
+                self.path.write_text(json.dumps(self.state))
+                hub.ready(self.run, self.root, self.ticket, (self.fixture, self.run, "42"),
+                          hub.time.monotonic() + 5, bundle=bundle)
+                pinned = hub.build_identity(built)
+                # A concurrent rebuild can replace both the product and installed copy.
+                for path in (installed, built):
+                    (path / "KnowledgeHub.debug.dylib").write_bytes(b"ControlLaunch-stale")
+                with self.assertRaisesRegex(SystemExit, "stale"):
+                    hub.target(hub.time.monotonic() + 5, bundle, pinned)
+                for path in (installed, built):
+                    (path / "KnowledgeHub.debug.dylib").write_bytes(b"ControlLaunch")
+        with self.assertRaises(SystemExit):
+            hub.bundle_id("invalid/bundle")
 
     def test_ambiguous_simulator(self):
         device = dict(udid=self.run, state="Booted")
         with patch.dict(hub.os.environ, HUB_SIMULATOR_UDID=self.run), \
                 patch.object(hub, "sim", return_value=json.dumps({"devices": {"os": [device, device]}})):
             with self.assertRaisesRegex(SystemExit, "exactly one"):
-                hub.target()
+                hub.target(hub.time.monotonic() + 5)
 
 
 if __name__ == "__main__":

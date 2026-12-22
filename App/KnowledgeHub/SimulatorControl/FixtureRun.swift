@@ -3,6 +3,8 @@
   import UIKit
 
   enum Fixture: String, CaseIterable {
+    case newCapture = "new-capture"
+    case saved
     case attachmentLarge = "attachment-large"
     case saveUnconfirmed = "save-unconfirmed"
     case historyMixed = "history-mixed"
@@ -63,7 +65,7 @@
       if fixture == .repositoryPicker, method == "GET", path == "/user/repos" {
         return (200, Data("[\(record),\(second)]".utf8))
       }
-      guard fixture == .historyMixed || fixture == .saveUnconfirmed else {
+      guard [.historyMixed, .saveUnconfirmed, .saved].contains(fixture) else {
         throw CaptureFailure.rejected
       }
       if method == "GET", path == "/repos/alex/fieldnotes" { return (200, Data(record.utf8)) }
@@ -72,7 +74,7 @@
         throw CaptureFailure.rejected
       }
       if method == "PUT" {
-        if fixture == .historyMixed, path.hasSuffix("000000000003.md") {
+        if fixture == .saved || (fixture == .historyMixed && path.hasSuffix("000000000003.md")) {
           let receipt = [
             "content": ["path": String(path.dropFirst(prefix.count))],
             "commit": ["sha": String(repeating: "a", count: 40)],
@@ -132,6 +134,10 @@
         let file = try queue.stage(pdf, as: .pdf)
         guard file.info.requiresApp else { throw CaptureFailure.invalidAttachment }
         draft = Capture(comment: "Check the ferry times before Saturday’s ride.", attachment: file)
+      } else if fixture == .newCapture || fixture == .saved {
+        draft = Capture(
+          text: "Take the ferry to the island, then follow the coast road to the lighthouse.",
+          comment: "Saturday’s ride. Pack lunch and check the last ferry home.")
       } else if fixture == .saveUnconfirmed {
         draft = Capture(text: "Compare the gearing and tyre clearance with my current bike.")
       }
@@ -139,7 +145,13 @@
       let editor = CaptureEditor(draft: draft, service: service)
       await editor.refresh()
       switch fixture {
-      case .attachmentLarge:
+      case .saved:
+        await editor.save()
+        let items = try await service.entries()
+        guard case .finished(.saved) = editor.session.state, items.map(\.state) == [.saved],
+          items.first?.id == editor.session.note?.id
+        else { throw CaptureFailure.rejected }
+      case .newCapture, .attachmentLarge:
         guard editor.canSave else { throw CaptureFailure.invalidCapture }
       case .saveUnconfirmed:
         await editor.save()
