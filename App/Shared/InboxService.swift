@@ -23,6 +23,8 @@ actor InboxService {
   nonisolated let queue: CaptureQueue?
   private let fromExtension: Bool
   private var uploads: [UUID: Task<SaveOutcome, Never>] = [:]
+  private var resuming = false
+  private var pendingActivation = false
   private let keychain: any AccountStore
   private let client: GitHubClient
   private var discoveryID: UUID?
@@ -157,14 +159,27 @@ actor InboxService {
     onActivation: Bool, keeping draft: StagedAttachment? = nil,
     report: @MainActor @Sendable (UploadUpdate) -> Void = { _ in }
   ) async {
-    if onActivation { try? queue?.cleanAbandonedFiles(keeping: draft) }
+    guard !Task.isCancelled else { return }
+    if onActivation {
+      pendingActivation = true
+      try? queue?.cleanAbandonedFiles(keeping: draft)
+    }
     guard let (items, unreadable) = try? snapshot() else {
       await report(.unreadable)
       return
     }
-    await report(.scanned(items, hasUnreadable: unreadable))
-    // Refresh counts during long transfers without starting another batch.
-    if !onActivation, !uploads.isEmpty { return }
+    // Reserve the entire serial batch before yielding to the UI. Later ticks
+    // refresh counts without joining the transfer or scheduling more work.
+    let scan = UploadUpdate.scanned(items, hasUnreadable: unreadable)
+    guard !resuming else {
+      await report(scan)
+      return
+    }
+    resuming = true
+    defer { resuming = false }
+    let onActivation = pendingActivation
+    pendingActivation = false
+    await report(scan)
     for item in items.reversed() {
       guard !Task.isCancelled else { return }
       switch item.state {

@@ -211,7 +211,8 @@ extension RepositorySetupTests {
 }
 
 extension RepositorySetupTests {
-  @MainActor @Test func manualRetryJoinsAutomaticUpload() async throws {
+  @MainActor @Test(arguments: [true, false])
+  func manualRetryJoinsAutomaticUpload(activateWhileBusy: Bool) async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     let queue = CaptureQueue(directory: folder)
@@ -250,15 +251,26 @@ extension RepositorySetupTests {
     await editor.resumeUploads(onActivation: false)
     #expect(editor.uploads.title == "Uploading 1 capture")
     #expect(editor.uploads.detail == "Keep Uplink open.  1 waiting")
+    let claimed = try #require(try queue.claim(other.id, now: Date()))
+    #expect(try queue.finish(claimed, outcome: .failed(.authentication)))
+    await editor.resumeUploads(onActivation: activateWhileBusy)
+    #expect(editor.uploads.title == "1 capture needs attention")
+    #expect(editor.uploads.detail == "1 uploading")
     let retry = Task { await history.retry(note.id, session: session) }
     while !history.retrying.contains(note.id) { await Task.yield() }
     release.finish()
     await recovery.value
-    #expect(editor.uploads.title == "1 capture waiting")
+    #expect(editor.uploads.title == "1 capture needs attention")
     await retry.value
     #expect(await writes.paths == ["/repos/ava/notes/contents/" + note.path])
     #expect(history.items.first { $0.id == note.id }?.state == .saved)
-    #expect(history.items.first { $0.id == other.id }?.state == .queued)
+    #expect(history.items.first { $0.id == other.id }?.state == .paused)
     try await store.remove()
+    await editor.resumeUploads(onActivation: false)
+    #expect(
+      try queue.entry(other.id).reason == (activateWhileBusy ? .unconfigured : .authentication))
+    #expect(try queue.entry(other.id).attempts == (activateWhileBusy ? 2 : 1))
+    await editor.resumeUploads(onActivation: false)
+    #expect(try queue.entry(other.id).attempts == (activateWhileBusy ? 2 : 1))
   }
 }
