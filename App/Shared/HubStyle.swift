@@ -150,14 +150,17 @@ extension CaptureFailure {
     case .linkCredentials: "Remove the username or password from the link before saving."
     case .invalidCapture: "Add a link or text before saving."
     case .tooLarge: "This note is too large. Shorten it to less than 1 MB."
-    case .invalidSettings, .authentication: "Check that the token is complete and hasn’t expired."
+    case .invalidSettings: "Check the repository and token in Uplink Settings."
+    case .authentication: "GitHub rejected your token. Check that it’s complete and hasn’t expired."
+    case .repositoryNotFound:
+      "GitHub returned 404. The repository may be missing or your token may lack access."
     case .accessDenied:
       "Check repository access and the token’s Contents read and write permission."
     case .unconfigured: "Open Uplink to connect a private repository."
     case .keychain: "Can’t access Keychain. Unlock your iPhone and try again."
     case .unsafeDestination: "This repository is no longer available as a private destination."
     case .destinationChanged:
-      "The repository or branch changed. Check the original destination in Settings."
+      "The repository or branch changed. Reconnect the original destination to resume."
     case .offline: "Check your internet connection and try again."
     case .rateLimited: "GitHub is limiting requests. Try again later."
     case .unavailable: "Check that GitHub and the repository are available, then try again."

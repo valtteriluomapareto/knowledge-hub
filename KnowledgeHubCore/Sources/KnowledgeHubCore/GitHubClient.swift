@@ -16,11 +16,35 @@ public struct GitHubClient: Sendable {
     let data: Data
     let hasNext: Bool
     var verified: Bool?
+    private var throttled = false
 
     init(status: Int, data: Data, hasNext: Bool = false) {
       self.status = status
       self.data = data
       self.hasNext = hasNext
+    }
+
+    init(http: HTTPURLResponse, data: Data) {
+      self.init(
+        status: http.statusCode, data: data,
+        hasNext: Self.hasNextPage(http.value(forHTTPHeaderField: "Link")))
+      guard status == 403 else { return }
+      // A reset time is present even when the caller still has quota.
+      let remaining = http.value(forHTTPHeaderField: "X-RateLimit-Remaining")
+      let retry = http.value(forHTTPHeaderField: "Retry-After")
+      throttled = remaining == "0" || (retry.flatMap(Int.init) ?? -1) >= 0
+    }
+
+    var failure: CaptureFailure {
+      switch status {
+      case 401: .authentication
+      case 403: throttled ? .rateLimited : .accessDenied
+      case 404: .repositoryNotFound
+      case 429: .rateLimited
+      case 408, 500..<600: .unavailable
+      case 300..<400: .unsafeDestination
+      default: .rejected
+      }
     }
 
     static func hasNextPage(_ link: String?) -> Bool {
@@ -39,8 +63,21 @@ public struct GitHubClient: Sendable {
   }
   private let transport: @Sendable (URLRequest, Transfer?) async throws -> Response
 
-  private func send(_ request: URLRequest, transfer: Transfer? = nil) async throws -> Response {
-    try await transport(request, transfer)
+  private var authorize: (@Sendable () async throws -> Void)?
+
+  /// The queue scopes a client to one claim so reads and writes share the same gate.
+  func authorizingRequests(_ check: @escaping @Sendable () async throws -> Void) -> Self {
+    var copy = self
+    copy.authorize = check
+    return copy
+  }
+
+  /// A missing response leaves a PUT uncertain. A failed gate never dispatches it.
+  private func send(_ request: URLRequest, transfer: Transfer? = nil) async throws -> Response? {
+    try Task.checkCancellation()
+    try await authorize?()
+    try Task.checkCancellation()
+    return try? await transport(request, transfer)
   }
 
   // Only test transports and simulated fixtures materialize entire synthetic requests.
@@ -98,9 +135,7 @@ public struct GitHubClient: Sendable {
       guard let response = response as? HTTPURLResponse, response.url == request.url else {
         throw CaptureFailure.unavailable
       }
-      var reply = Response(
-        status: response.statusCode, data: data,
-        hasNext: Response.hasNextPage(response.value(forHTTPHeaderField: "Link")))
+      var reply = Response(http: response, data: data)
       reply.verified = verified
       return reply
     }
@@ -160,7 +195,9 @@ public struct GitHubClient: Sendable {
   }
 
   /// Enumerate metadata only. Write permission is established by the first real save.
-  public func repositories(token: String) async throws -> [Repository] {
+  public func repositories(token: String, beforePage: @Sendable () throws -> Void = {}) async throws
+    -> [Repository]
+  {
     var repositories: [Repository] = []
     var seen = Set<Int64>()
     var page = 1
@@ -173,6 +210,7 @@ public struct GitHubClient: Sendable {
           URLQueryItem(name: "per_page", value: "100"),
           URLQueryItem(name: "page", value: String(page)),
         ])
+      try beforePage()
       let response = try await get(query)
       guard let entries = try? JSONDecoder().decode([Metadata].self, from: response.data)
       else { throw CaptureFailure.unavailable }
@@ -192,13 +230,12 @@ public struct GitHubClient: Sendable {
 
   private func get(_ query: URLRequest) async throws -> Response {
     try Task.checkCancellation()
-    let response: Response
-    do { response = try await send(query) } catch {
+    guard let response = try await send(query) else {
       try Task.checkCancellation()
       throw CaptureFailure.offline
     }
     try Task.checkCancellation()
-    guard response.status == 200 else { throw Self.failure(for: response.status) }
+    guard response.status == 200 else { throw response.failure }
     return response
   }
 
@@ -210,18 +247,6 @@ public struct GitHubClient: Sendable {
     return repo
   }
 
-  private static func failure(for status: Int) -> CaptureFailure {
-    switch status {
-    case 401: .authentication
-    case 403: .accessDenied
-    case 404: .unavailable
-    case 429: .rateLimited
-    case 408, 500..<600: .unavailable
-    case 300..<400: .unsafeDestination
-    default: .rejected
-    }
-  }
-
   /// A retry must check the same file before attempting a second create.
   public func save(
     _ note: InboxNote, using account: GitHubAccount, recheck: Bool = false,
@@ -229,39 +254,48 @@ public struct GitHubClient: Sendable {
   ) async
     -> SaveOutcome
   {
-    guard note.attachment == nil else { return .failed(.missingAttachment) }
-    let repo = note.repository
-    guard repo == account.repository else { return .failed(.destinationChanged) }
     do {
-      guard try await metadata(name: repo.fullName, token: account.token) == repo else {
-        return .failed(.destinationChanged)
-      }
-      if recheck {
-        switch await inspect(note, token: account.token) {
-        case .matches: return .saved(commit: nil)
-        case .different: return .conflict
-        case .unknown: return .unconfirmed
-        case .missing: break
-        }
-        guard try await metadata(name: repo.fullName, token: account.token) == repo else {
-          return .failed(.destinationChanged)
-        }
-      }
-      var put = try request(
-        for: repo.fullName, token: account.token, path: "/contents/\(note.path)")
-      put.httpMethod = "PUT"
-      put.setValue("application/json", forHTTPHeaderField: "Content-Type")
-      // Omit sha: this request must never replace a file.
-      put.httpBody = try JSONEncoder().encode([
-        "branch": repo.branch, "message": "Save inbox note",
-        "content": note.bytes.base64EncodedString(),
-      ])
-      try await beforeWrite()
-      try Task.checkCancellation()
-      return await create(put, note: note, token: account.token)
+      return try await saveNote(note, using: account, recheck: recheck, beforeWrite: beforeWrite)
+    } catch is UnverifiedWrite {
+      return .unconfirmed
     } catch let error as CaptureFailure { return .failed(error) } catch {
       return .failed(.unavailable)
     }
+  }
+
+  func saveNote(
+    _ note: InboxNote, using account: GitHubAccount, recheck: Bool,
+    beforeWrite: @Sendable () async throws -> Void = {}
+  ) async throws -> SaveOutcome {
+    guard note.attachment == nil else { return .failed(.missingAttachment) }
+    let repo = note.repository
+    guard repo == account.repository else { return .failed(.destinationChanged) }
+    guard try await metadata(name: repo.fullName, token: account.token) == repo else {
+      return .failed(.destinationChanged)
+    }
+    if recheck {
+      switch try await inspect(note, token: account.token) {
+      case .matches: return .saved(commit: nil)
+      case .different: return .conflict
+      case .unknown: return .unconfirmed
+      case .missing: break
+      }
+      guard try await metadata(name: repo.fullName, token: account.token) == repo else {
+        return .failed(.destinationChanged)
+      }
+    }
+    var put = try request(
+      for: repo.fullName, token: account.token, path: "/contents/\(note.path)")
+    put.httpMethod = "PUT"
+    put.setValue("application/json", forHTTPHeaderField: "Content-Type")
+    // Omit sha: this request must never replace a file.
+    put.httpBody = try JSONEncoder().encode([
+      "branch": repo.branch, "message": "Save inbox note",
+      "content": note.bytes.base64EncodedString(),
+    ])
+    try await beforeWrite()
+    try Task.checkCancellation()
+    return try await create(put, note: note, token: account.token)
   }
 
   private struct Receipt: Decodable {
@@ -271,9 +305,10 @@ public struct GitHubClient: Sendable {
     let commit: Commit
   }
 
-  private func create(_ put: URLRequest, note: InboxNote, token: String) async -> SaveOutcome {
+  private func create(_ put: URLRequest, note: InboxNote, token: String) async throws -> SaveOutcome
+  {
     var rejection: CaptureFailure?
-    if let response = try? await send(put) {
+    if let response = try await send(put) {
       let status = response.status
       if status == 201, let receipt = try? JSONDecoder().decode(Receipt.self, from: response.data),
         receipt.content.path == note.path, receipt.commit.sha.count == 40,
@@ -284,11 +319,17 @@ public struct GitHubClient: Sendable {
       if status == 409 || status == 422 {
         rejection = status == 409 ? .unavailable : .rejected
       } else if (300..<500).contains(status) && status != 408 {
-        return .failed(Self.failure(for: status))
+        return .failed(response.failure)
       }
     }
     guard !Task.isCancelled else { return .unconfirmed }
-    switch await inspect(note, token: token) {
+    let verification: Inspection
+    do {
+      verification = try await inspect(note, token: token)
+    } catch let error as CaptureFailure {
+      throw UnverifiedWrite(reason: error)
+    }
+    switch verification {
     case .matches: return .saved(commit: nil)
     case .different: return .conflict
     case .missing: return rejection.map(SaveOutcome.failed) ?? .unconfirmed
@@ -304,14 +345,18 @@ public struct GitHubClient: Sendable {
     let content: String
   }
 
-  private func inspect(_ note: InboxNote, token: String) async -> Inspection {
+  private func inspect(_ note: InboxNote, token: String) async throws -> Inspection {
     let repo = note.repository
     guard !Task.isCancelled,
       let query = try? request(
         for: repo.fullName, token: token, path: "/contents/\(note.path)", branch: repo.branch),
-      let response = try? await send(query)
+      let response = try await send(query)
     else { return .unknown }
-    if response.status == 404 { return .missing }
+    switch response.status {
+    case 404: return .missing
+    case 401, 403, 429, 300..<400: throw response.failure
+    default: break
+    }
     guard response.status == 200,
       let file = try? JSONDecoder().decode(StoredFile.self, from: response.data),
       file.type == "file", file.path == note.path, file.encoding == "base64",
@@ -327,8 +372,7 @@ extension GitHubClient {
   /// Only a matching raw read permits the note to be published, including after a 201.
   func ensureAttachment(
     _ info: AttachmentInfo, path: String, repository: Repository,
-    account: GitHubAccount, local: URL,
-    beforeWrite: @Sendable () async throws -> Void
+    account: GitHubAccount, local: URL, existingNote: InboxNote?
   ) async throws -> SaveOutcome? {
     guard repository == account.repository else { throw CaptureFailure.destinationChanged }
     let token = account.token
@@ -339,20 +383,18 @@ extension GitHubClient {
 
     func inspectFile() async throws -> Inspection {
       try Task.checkCancellation()
-      let response: Response
-      do { response = try await send(query, transfer: .verify(info)) } catch { return .unknown }
+      guard let response = try await send(query, transfer: .verify(info)) else { return .unknown }
       try Task.checkCancellation()
       switch response.status {
       case 200:
         guard let verified = response.verified else { return .unknown }
         return verified ? .matches : .different
       case 404: return .missing
-      case 401, 403, 429, 300..<400: throw Self.failure(for: response.status)
+      case 401, 403, 429, 300..<400: throw response.failure
       default: return .unknown
       }
     }
 
-    try await beforeWrite()
     switch try await inspectFile() {
     case .matches: return nil
     case .different: return .conflict
@@ -360,26 +402,35 @@ extension GitHubClient {
     case .missing: break
     }
 
+    // A missing asset alone is not permission to repair it. The original
+    // note must also be missing or identical. Recheck it again after upload.
+    if let existingNote {
+      switch try await inspect(existingNote, token: token) {
+      case .matches, .missing: break
+      case .different: return .conflict
+      case .unknown: return .failed(.unavailable)
+      }
+    }
+
     var put = try request(for: repository.fullName, token: token, path: "/contents/" + path)
     put.httpMethod = "PUT"
     put.setValue("application/json", forHTTPHeaderField: "Content-Type")
-    let status: Int?
+    let response: Response?
     do {
       let body = try info.makeUpload(from: local, branch: repository.branch)
       defer { try? FileManager.default.removeItem(at: body) }
-      try await beforeWrite()
       _ = try await connect(repository: repository, token: token)
-      try await beforeWrite()
       try Task.checkCancellation()
-      status = try? await send(put, transfer: .upload(body)).status
+      response = try await send(put, transfer: .upload(body))
     }
     try Task.checkCancellation()
-    if let status, (300..<500).contains(status), ![408, 409, 422].contains(status) {
-      return .failed(Self.failure(for: status))
+    if let response, (300..<500).contains(response.status),
+      ![408, 409, 422].contains(response.status)
+    {
+      return .failed(response.failure)
     }
     let verification: Inspection
     do {
-      try await beforeWrite()
       verification = try await inspectFile()
     } catch let error as CaptureFailure {
       throw UnverifiedWrite(reason: error)
@@ -387,7 +438,7 @@ extension GitHubClient {
     switch verification {
     case .matches: return nil
     case .different: return .conflict
-    case .missing: return status == 422 ? .failed(.rejected) : .unconfirmed
+    case .missing: return response?.status == 422 ? .failed(.rejected) : .unconfirmed
     case .unknown: return .unconfirmed
     }
   }

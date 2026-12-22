@@ -174,6 +174,12 @@ and verify the body and comment have one blank line between them. Closing the
 extension should return to the host app. The automated bundle test checks
 registration and versions without driving the share sheet.
 
+Queue a large file from Share. In Uplink, verify that the upload count opens
+History during the transfer and disappears after confirmation. Mix waiting and
+paused captures and check the attention count takes priority. Test while typing
+at accessibility text sizes. Keep Save visible and check that changing counts
+preserves the caret. For a large in-app save, check the timing and resume advice.
+
 Check a standalone web URL ending in an underscore or unmatched closing parenthesis
 in both GitHub and a stock Obsidian vault. Compare its full link target with the
 saved URL, including query and fragment. Repeat with an edited body and confirm
@@ -241,12 +247,15 @@ The app and share extension use the same SwiftUI editor for GitHub saves and
 recovery-only Copy Markdown. Only the app manages repository setup.
 
 - Use a separate, initialized private repository with a writable default branch.
-  The public source repository is never a capture destination. Configure a fine-grained
-  token for only that private repository with Contents read and write. This permission
-  covers the entire repository. An initial metadata check does not prove write access.
+  The public source repository is never a capture destination. Configure an expiring
+  fine-grained token for only that private repository with Contents read and write.
+  This permission covers the entire repository. An initial metadata check does
+  not prove write access.
 - Discover private repositories with the token before asking for a destination.
   Preselect only a single match. Connect rechecks the selection before storing
-  the account. Switching repositories can reuse the saved token.
+  the account. Switching repositories can reuse the saved token. Check that Back,
+  dismissing the picker and replacing the token all require fresh discovery.
+  After a failed confirmation with a new token, paste it again to retry.
 - The app and extension sign with the same Keychain group in `App/Keychain.entitlements`.
   Both Info plists have to resolve to that same group. The account is device-only and
   available while unlocked. Disconnect removes it locally. Revoke the token on GitHub
@@ -273,10 +282,29 @@ In both hosts use synthetic links only. Check a URL with an embedded username,
 a signed query, an ordinary fragment and an edited source. Cancel the review,
 then choose removal. Verify the preview, recovery copy, source metadata, Markdown
 and offline retry all use the chosen version. Repeat with explicit original save.
+From Photos and Files, swipe down before editing, after adding and reverting
+a comment, during a save and after completion. Repeat with the keyboard up and
+down. Confirm edits and active saves block the swipe, Close still asks before
+discarding, and only the unqueued draft disappears on dismissal. Confirm queued
+payloads survive. Include the sensitive-link preview and a failed local save.
+
 Check that Close warns before losing edits, that updating the token starts masked
 after Back, and that setup preserves a draft. With a slow connection, go back
 during discovery and check that late results do not reopen the picker. Try an
 interrupted save, verify its displayed path, and retry without creating a duplicate.
+
+After a conflict, verify the original paths in the editor and History. Dismiss
+the editor, relaunch and confirm that no automatic retry runs. Move the asset
+aside but leave a conflicting note. **Check and retry** should write nothing.
+Restore both matching files, recheck and confirm a saved receipt without a new
+commit. Also test a missing note and a missing attachment separately.
+
+Check recovery in the app and share extension with synthetic captures. For a
+rejected token, confirm the app opens Update token and the share sheet offers
+Done with instructions to return to Uplink. Check that offline, rate-limited,
+missing-repository and deferred large-file receipts each explain the next step.
+Before switching repositories, verify the pending count and original branches.
+After switching, the existing capture must keep the original destination and path.
 
 ### Attachment acceptance on a signed iPhone
 
@@ -290,7 +318,10 @@ from GitHub and Obsidian. Try the same filename twice and check for distinct pat
 
 Test 999,999, 1,000,000 and 1,000,001 bytes, then 9,999,999, 10,000,000 and
 10,000,001 bytes. Check extension memory at the cap and that large uploads wait for
-the app. Interrupt a large upload on a slow connection and retry on Wi-Fi.
+the app. During a slow queued upload, open Settings and return. Repeat with
+Control Center and brief backgrounding. Check for one attachment upload, one
+note and a saved receipt. Also check recovery after iOS suspends the app.
+Interrupt a large upload on a slow connection and retry on Wi-Fi.
 Try a malformed PNG, an empty file, a folder, multiple items and full storage.
 Attach a CSV with a BOM, quotes and CRLF, a ZIP, a .txt file and an extensionless
 file through Files and the share sheet. Verify exact bytes after offline recovery,

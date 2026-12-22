@@ -10,7 +10,10 @@ struct SettingsView: View {
   @State private var confirmDisconnect = false
   @State private var instructions = false
 
-  init(setup: RepositorySetup) {
+  private let intent: SettingsIntent
+
+  init(setup: RepositorySetup, intent: SettingsIntent = .open) {
+    self.intent = intent
     _setup = State(initialValue: setup)
   }
 
@@ -67,7 +70,11 @@ struct SettingsView: View {
     .onChange(of: scenePhase) { if scenePhase != .active { setup.revealed = false } }
     .disabled(setup.committing)
     .interactiveDismissDisabled(setup.committing)
-    .onDisappear { lookup?.cancel() }
+    .task { await setup.open(intent) }
+    .onDisappear {
+      lookup?.cancel()
+      setup.dismiss()
+    }
     .alert("Disconnect repository?", isPresented: $confirmDisconnect) {
       Button("Cancel", role: .cancel) {}
       Button("Disconnect", role: .destructive) { Task { await setup.disconnect() } }
@@ -95,7 +102,7 @@ struct SettingsView: View {
 
   @ViewBuilder private var tokenEntry: some View {
     heading(setup.repository == nil ? "Connect GitHub" : "Update token")
-    caption("Use a fine-grained personal access token to find your private repositories.")
+    caption("Use an expiring fine-grained token limited to a dedicated private notes repository.")
     Text("Personal access token").font(.subheadline.weight(.semibold)).padding(.top, 20)
     HStack {
       Group {
@@ -122,7 +129,9 @@ struct SettingsView: View {
     }
     .padding(.leading, 16).padding(.trailing, 6).frame(minHeight: 56)
     .background(Hub.panel, in: RoundedRectangle(cornerRadius: 16)).padding(.top, 8)
-    caption("Allow read and write access to Contents for your notes repository.")
+    caption(
+      "Contents read and write access applies to the whole repository, including files outside inbox/."
+    )
     HubRule().padding(.top, 16)
     DisclosureGroup("How to create a token", isExpanded: $instructions) {
       VStack(alignment: .leading, spacing: 10) {
@@ -149,11 +158,22 @@ struct SettingsView: View {
 
   private var differentToken: some View {
     Button {
-      setup.token = ""
       lookup?.cancel()
       setup.editToken()
     } label: {
       Text("Use a different token").font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+    }
+  }
+
+  @ViewBuilder private var pendingNotice: some View {
+    if let summary = setup.pending.summary {
+      VStack(alignment: .leading, spacing: 8) {
+        Text(verbatim: summary).font(.subheadline.weight(.semibold))
+        Text(
+          "Switching affects future captures only. Pending captures keep their original destinations."
+        )
+        .font(.subheadline).foregroundStyle(Hub.muted)
+      }.hubPanel()
     }
   }
 
@@ -163,6 +183,7 @@ struct SettingsView: View {
       repositories.count == 1
         ? "Your token can access one private repository. Confirm where to save your notes."
         : "Select a private repository. Notes go in the inbox/ folder on its default branch.")
+    pendingNotice.padding(.top, 16)
     HubRule().padding(.top, 16)
     LazyVStack(spacing: 0) {
       ForEach(repositories, id: \.id) { repo in
@@ -192,9 +213,13 @@ struct SettingsView: View {
   @ViewBuilder private func retry(_ title: String, _ detail: String) -> some View {
     heading(title)
     caption(detail)
-    differentToken
+    if !setup.needsToken { differentToken }
     Spacer(minLength: 24)
-    MainAction(title: "Try again", icon: "arrow.clockwise") { discover() }
+    if setup.needsToken {
+      MainAction(title: "Enter token again") { setup.editToken() }
+    } else {
+      MainAction(title: "Try again", icon: "arrow.clockwise") { discover() }
+    }
   }
 
   private func row(_ title: String, _ icon: String, value: String? = nil) -> some View {
@@ -236,6 +261,7 @@ struct SettingsView: View {
         HubRule()
         row("Folder", "folder", value: "inbox/")
       }.padding(.horizontal, 16).hubPanel(padding: 0)
+      pendingNotice
       VStack(spacing: 0) {
         Button {
           lookup = Task { await setup.checkConnection() }
@@ -294,5 +320,6 @@ struct SettingsView: View {
         }
       }.tint(Hub.success).hubPanel(padding: 12)
     }.padding(.top, 16)
+      .task { await setup.refreshPending() }
   }
 }

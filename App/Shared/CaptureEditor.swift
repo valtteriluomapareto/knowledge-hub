@@ -16,6 +16,7 @@ final class CaptureEditor {
   let service: InboxService
   private(set) var loaded = false
   private(set) var hasHistory = false
+  private(set) var uploads = UploadSummary()
   private(set) var picking: UUID?
   struct LinkReview: Identifiable {
     let id = UUID()
@@ -24,6 +25,23 @@ final class CaptureEditor {
     let destination: Repository
   }
   var linkReview: LinkReview?
+
+  var protectShareDraft: Bool {
+    Self.protectShareDraft(state: session.state, edited: edited)
+  }
+
+  static func protectShareDraft(state: SaveSession.State, edited: Bool) -> Bool {
+    switch state {
+    case .ready: edited
+    case .saving: true
+    case .finished: false
+    }
+  }
+
+  func endShare() {
+    session.cancel()
+    draft.attachment?.discardDraft()
+  }
 
   var needsSetup: Bool {
     loaded && !readError && repository == nil && session.state == .ready && !edited
@@ -68,7 +86,7 @@ final class CaptureEditor {
     original = draft
     self.draft = draft
     self.service = service
-    session = SaveSession { await service.submit($0, recheck: $1) }
+    session = SaveSession(service: service)
   }
 
   /// A pending save always refers to its original destination, even after settings change.
@@ -94,6 +112,35 @@ final class CaptureEditor {
       loaded = true
       repository = nil
       readError = true
+    }
+  }
+
+  func resumeUploads(onActivation: Bool) async {
+    await service.resume(
+      onActivation: onActivation, keeping: draft.attachment, report: updateUploads)
+  }
+
+  private func updateUploads(_ update: InboxService.UploadUpdate) {
+    guard !Task.isCancelled else { return }
+    switch update {
+    case .scanned(let items, let unreadable):
+      hasHistory = !items.isEmpty || unreadable
+      var summary = UploadSummary()
+      summary.hasUnreadable = unreadable
+      for item in items {
+        summary.update(item.id, state: item.state)
+        if item.id == session.note?.id { session.reconcile(item) }
+      }
+      uploads = summary
+    case .cleared(let id): uploads.update(id, state: .saved)
+    case .starting(let id):
+      uploads.update(id, state: .uploading)
+    case .finished(let item):
+      uploads.update(item.id, state: item.state)
+      session.reconcile(item)
+    case .unreadable:
+      hasHistory = true
+      uploads.hasUnreadable = true
     }
   }
 
@@ -123,8 +170,16 @@ final class CaptureEditor {
   }
 
   func startOver() {
-    guard case .finished = session.state else { return }
-    session = SaveSession { [service] in await service.submit($0, recheck: $1) }
+    guard case .finished(let outcome) = session.state else { return }
+    // A direct save can finish between two scheduling scans.
+    if let id = session.note?.id {
+      switch outcome {
+      case .saved: uploads.update(id, state: .saved)
+      case .queued: uploads.update(id, state: .queued)
+      case .conflict, .failed, .unconfirmed: uploads.update(id, state: .unconfirmed)
+      }
+    }
+    session = SaveSession(service: service)
     draft = Capture()
   }
 }

@@ -3,7 +3,7 @@ import SwiftUI
 
 struct CaptureView: View {
   @Bindable var editor: CaptureEditor
-  var settings: (() -> Void)?
+  var settings: ((SettingsIntent) -> Void)?
   var history: (() -> Void)?
   var attach: (() -> Void)?
   var close: (() -> Void)?
@@ -20,7 +20,8 @@ struct CaptureView: View {
   @Environment(\.dynamicTypeSize) private var typeSize
 
   private var composing: Bool {
-    editor.loaded && !editor.needsSetup && (editor.session.state == .ready || saving)
+    editor.loaded && !editor.needsSetup && !editor.session.checkingConflict
+      && (editor.session.state == .ready || saving)
   }
 
   private var title: String {
@@ -42,15 +43,24 @@ struct CaptureView: View {
             ProgressView().frame(maxWidth: .infinity)
             Spacer()
           } else if editor.needsSetup, let settings {
-            welcome(settings)
+            welcome { settings(.open) }
           } else {
             header(compact: compact)
             if sharing && editor.needsSetup {
               shareSetup
             } else {
               switch editor.session.state {
+              case .saving where editor.session.checkingConflict: conflict
               case .ready, .saving:
-                compose(compact: compact)
+                if !sharing, !saving, let history, editor.uploads.title != nil {
+                  UploadStatusButton(summary: editor.uploads, openHistory: history)
+                    .padding(.bottom, editing == nil ? 22 : 16)
+                }
+                if !sharing, saving, let file = editor.draft.attachment, file.info.requiresApp {
+                  largeUpload(file)
+                } else {
+                  compose(compact: compact)
+                }
                 if inlineDestination {
                   VStack(spacing: 12) {
                     destination(compact: false)
@@ -58,8 +68,8 @@ struct CaptureView: View {
                     copyButton
                   }.padding(.top, 16)
                 }
-              case .finished(.saved): receipt(queued: false)
-              case .finished(.queued): receipt(queued: true)
+              case .finished(.saved): receipt
+              case .finished(.conflict): conflict
               case .finished(let outcome): recovery(outcome)
               }
             }
@@ -91,12 +101,8 @@ struct CaptureView: View {
         Text(
           "The save may still finish. If the note was queued, it will resume when you open Uplink."
         )
-      } else if editor.session.note == nil {
-        Text("Your unsaved changes will be lost.")
       } else {
-        Text(
-          "This capture stays on the device. A pending save may already be in GitHub."
-        )
+        Text("Your unsaved changes will be lost.")
       }
     }
   }
@@ -139,7 +145,8 @@ struct CaptureView: View {
               saving)
           }
           if let settings {
-            RoundButton(title: "Settings", icon: "gearshape", action: settings).disabled(saving)
+            RoundButton(title: "Settings", icon: "gearshape", action: { settings(.open) }).disabled(
+              saving)
           }
         }
       }
@@ -193,16 +200,25 @@ struct CaptureView: View {
   }
 
   private func leave() {
-    switch editor.session.state {
-    case .ready where !editor.edited: finish()
-    case .finished(.saved), .finished(.queued): finish()
-    default: confirmLeave = true
-    }
+    if editor.protectShareDraft { confirmLeave = true } else { finish() }
   }
 
   private func finish() {
     cancel()
     if let close { close() } else { editor.startOver() }
+  }
+
+  private func largeUpload(_ file: StagedAttachment) -> some View {
+    VStack(alignment: .leading, spacing: 24) {
+      Text("Saving to GitHub").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+      AttachmentLabel(file: file).hubPanel()
+      VStack(alignment: .leading, spacing: 12) {
+        Label("Large file upload", systemImage: "square.and.arrow.up")
+          .font(.subheadline.weight(.semibold)).foregroundStyle(Hub.ink)
+        Text("This can take several minutes. Keep Uplink open and your iPhone unlocked.")
+        Text("If the upload stops, reopen Uplink to resume it.")
+      }.foregroundStyle(Hub.muted)
+    }
   }
 
   private func compose(compact: Bool) -> some View {
@@ -276,7 +292,7 @@ struct CaptureView: View {
     if let repo = editor.destination {
       let label = RepositoryLabel(repository: repo, compact: compact)
       if let settings, !saving {
-        Button(action: settings) {
+        Button(action: { settings(.open) }) {
           HStack(spacing: 8) {
             label
             Image(systemName: "chevron.right").font(.footnote)
@@ -340,7 +356,7 @@ struct CaptureView: View {
         operation = Task { await editor.refresh() }
       }
     } else if let settings {
-      MainAction(title: "Connect to GitHub", action: settings)
+      MainAction(title: "Connect to GitHub", action: { settings(.open) })
     } else if sharing {
       MainAction(title: "Done", action: leave)
     }
@@ -378,24 +394,14 @@ struct CaptureView: View {
     }
   }
 
-  @ViewBuilder private func receipt(queued: Bool) -> some View {
+  @ViewBuilder private var receipt: some View {
     Spacer(minLength: 16)
     VStack(spacing: 16) {
-      Image(systemName: queued ? "clock" : "checkmark.circle")
-        .font(.largeTitle).foregroundStyle(queued ? Hub.warning : Hub.success)
+      Image(systemName: "checkmark.circle")
+        .font(.largeTitle).foregroundStyle(Hub.success)
         .frame(width: 82, height: 82).background(Hub.panel, in: Circle())
-      Text(queued ? "Queued on this iPhone" : "Saved to GitHub")
+      Text("Saved to GitHub")
         .font(.title.bold()).accessibilityAddTraits(.isHeader)
-      if queued {
-        Text(
-          queueOnly
-            ? "Open Uplink when you’re online to upload the file and save its note."
-            : sharing
-              ? "Open Uplink when you’re online to finish saving to GitHub."
-              : "Keep Uplink open when you’re online to finish saving to GitHub."
-        )
-        .foregroundStyle(Hub.muted)
-      }
       if let repo = editor.destination {
         Label("\(repo.displayName) · \(repo.branch) / inbox", systemImage: "lock")
           .font(.subheadline).foregroundStyle(Hub.muted)
@@ -403,33 +409,65 @@ struct CaptureView: View {
     }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
     Spacer(minLength: 24)
     MainAction(title: sharing ? "Done" : "New capture", action: finish)
-    if queued && !queueOnly {
-      Button("Try again") { operation = Task { await editor.session.retry() } }
-        .font(.headline).frame(maxWidth: .infinity, minHeight: 44).padding(.top, 8)
+  }
+
+  @ViewBuilder private var conflict: some View {
+    let checking = editor.session.checkingConflict
+    VStack(alignment: .leading, spacing: 16) {
+      Label(
+        checking ? "Checking the original paths" : "File conflict",
+        systemImage: checking ? "arrow.clockwise" : "exclamationmark.triangle"
+      )
+      .font(.subheadline.weight(.semibold))
+      .foregroundStyle(checking ? Hub.ink : Hub.error)
+      .accessibilityAddTraits(.isHeader)
+      if let attachment = editor.draft.attachment {
+        Text("\(attachment.info.label) attachment").font(.title.bold())
+      } else {
+        Text(verbatim: editor.draft.markdown).font(.title.bold()).lineLimit(4)
+      }
+      Text(checking ? "Uplink will compare the existing files first." : ConflictCheck.guidance)
+        .foregroundStyle(Hub.muted)
+      if let failure = editor.session.lastError {
+        Text(failure.message).font(.subheadline).foregroundStyle(Hub.warning)
+      }
+      if let note = editor.session.note {
+        VStack(alignment: .leading, spacing: 6) {
+          Text(verbatim: "\(note.repository.displayName) · \(note.repository.branch)")
+            .font(.headline)
+          HubRule()
+          if let attachment = note.attachment?.info {
+            Text("Attachment").font(.footnote)
+            Text(verbatim: "inbox/" + attachment.relativePath(note.id))
+              .font(Hub.path).textSelection(.enabled)
+          }
+          Text("Note").font(.footnote)
+          Text(verbatim: note.path).font(Hub.path).textSelection(.enabled)
+        }.hubPanel()
+      }
+      if let source = editor.draft.sourceURL, source.absoluteString != editor.draft.text {
+        Text("Copy the original source separately.").font(.footnote)
+        Text(verbatim: source.absoluteString).font(.subheadline).textSelection(.enabled)
+      }
+      Text("Kept on this iPhone.").font(.subheadline).foregroundStyle(Hub.muted)
+    }
+    Spacer(minLength: 20)
+    if queueOnly {
+      Text("Open Uplink → History to check the original files after repair.")
+        .foregroundStyle(Hub.muted)
+    } else {
+      ConflictCheck(busy: checking) {
+        operation = Task { await editor.session.retry() }
+      }
+    }
+    copyButton.padding(.top, 10)
+    if !checking {
+      Button(sharing ? "Done" : "New capture", action: finish)
+        .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
     }
   }
 
-  @ViewBuilder private func recovery(_ outcome: SaveOutcome) -> some View {
-    let uncertain = outcome == .unconfirmed
-    let conflict = outcome == .conflict
-    let title = uncertain ? "Save unconfirmed" : conflict ? "File conflict" : "Couldn’t save"
-    VStack(alignment: .leading, spacing: 8) {
-      Label(
-        title,
-        systemImage: uncertain
-          ? "questionmark.circle" : conflict ? "exclamationmark.triangle" : "xmark.circle"
-      )
-      .foregroundStyle(uncertain ? Hub.warning : Hub.error).font(.headline)
-      .accessibilityAddTraits(.isHeader)
-      if uncertain {
-        Text("Your note may already be on GitHub. We’ll check the same file before retrying.")
-      } else if conflict {
-        Text("A different file exists at this path. Nothing was overwritten.")
-      }
-      if let failure = editor.session.lastError {
-        Text(failure.message)
-      }
-    }.font(.subheadline).foregroundStyle(Hub.muted).hubPanel()
+  private var preview: some View {
     VStack(alignment: .leading, spacing: 10) {
       if let file = editor.draft.attachment { AttachmentLabel(file: file) }
       if let url = editor.draft.sourceURL {
@@ -453,9 +491,18 @@ struct CaptureView: View {
         ? editor.draft.comment : editor.draft.markdown
       if !preview.isEmpty { Text(verbatim: preview).lineLimit(6).textSelection(.enabled) }
     }.hubPanel().padding(.vertical, 16)
+  }
+
+  @ViewBuilder private var originalDestination: some View {
     if let repo = editor.destination {
-      RepositoryLabel(repository: repo).frame(minHeight: 56)
+      VStack(alignment: .leading, spacing: 4) {
+        Text("Original destination").font(.footnote.weight(.medium)).foregroundStyle(Hub.muted)
+        RepositoryLabel(repository: repo)
+      }.hubPanel()
     }
+  }
+
+  @ViewBuilder private var paths: some View {
     if let note = editor.session.note {
       if let attachment = note.attachment?.info {
         Text(verbatim: "inbox/" + attachment.relativePath(note.id))
@@ -464,25 +511,79 @@ struct CaptureView: View {
       Text(verbatim: note.path).font(Hub.path).foregroundStyle(Hub.muted).textSelection(.enabled)
         .padding(.top, 8)
     }
-    Text(
-      uncertain
-        ? "Your capture stays on this iPhone. Retry checks the original file first."
-        : conflict
-          ? "Check the original path in GitHub. This capture stays on your iPhone."
-          : "Your capture stays on this iPhone. Check the original destination before retrying."
-    )
-    .font(.subheadline).foregroundStyle(Hub.muted).padding(.top, 8)
-    Spacer(minLength: 20)
-    if !sharing {
-      Button("New capture", action: leave).font(.headline).frame(maxWidth: .infinity, minHeight: 44)
-        .padding(.bottom, 10)
-    }
-    if !conflict {
-      MainAction(title: uncertain ? "Check and retry" : "Try again", icon: "arrow.clockwise") {
-        operation = Task { await editor.session.retry() }
+  }
+
+  @ViewBuilder private func recovery(_ outcome: SaveOutcome) -> some View {
+    if let repo = editor.destination {
+      let guidance = RecoveryGuidance(
+        outcome: outcome, reason: editor.session.lastError, repository: repo,
+        connected: editor.repository,
+        sharing: sharing, queueOnly: queueOnly)
+      let queued = outcome == .queued
+      let uncertain = outcome == .unconfirmed
+      let paused = editor.session.lastError == .destinationChanged
+      VStack(alignment: .leading, spacing: 20) {
+        Label(
+          uncertain
+            ? "Save unconfirmed"
+            : queued ? "Queued on this iPhone" : paused ? "Upload paused" : "Couldn’t save",
+          systemImage: uncertain
+            ? "questionmark.circle" : queued ? "clock" : paused ? "pause.circle" : "xmark.circle"
+        ).font(.subheadline.weight(.semibold))
+          .foregroundStyle(queued || uncertain || paused ? Hub.warning : Hub.error)
+        Text(verbatim: guidance.title).font(.title.bold()).accessibilityAddTraits(.isHeader)
+        if uncertain {
+          Text(
+            editor.draft.attachment == nil
+              ? "Your note may already be on GitHub."
+              : "Your attachment may already be on GitHub.")
+        }
+        if !guidance.detail.isEmpty {
+          Text(verbatim: guidance.detail).foregroundStyle(Hub.muted)
+        }
+        originalDestination
+        if uncertain || editor.session.lastError == .missingAttachment {
+          paths
+          Text("Checking can upload a missing file. A different file is never overwritten.")
+            .font(.subheadline).foregroundStyle(Hub.muted)
+        } else {
+          Text("This capture is stored on your iPhone.").font(.subheadline).foregroundStyle(
+            Hub.muted)
+        }
+        if !queued {
+          DisclosureGroup("Capture details") { preview }
+        }
+      }
+      Spacer(minLength: 20)
+      VStack(spacing: 10) {
+        recoveryAction(guidance.action)
+        copyButton
+        if guidance.action != .finish {
+          Button(sharing ? "Done" : "New capture", action: finish)
+            .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+        } else if guidance.canRetryOffline {
+          Button("Try again") { operation = Task { await editor.session.retry() } }
+            .font(.headline).frame(maxWidth: .infinity, minHeight: 44)
+        }
       }
     }
-    copyButton.padding(.top, 10)
+  }
+
+  @ViewBuilder private func recoveryAction(_ action: RecoveryGuidance.Action) -> some View {
+    switch action {
+    case .settings(let intent):
+      if let settings {
+        MainAction(title: intent.rawValue) { settings(intent) }
+      }
+    case .retry, .checkAndRetry:
+      MainAction(
+        title: action == .checkAndRetry ? "Check and retry" : "Try again", icon: "arrow.clockwise"
+      ) {
+        operation = Task { await editor.session.retry() }
+      }
+    case .finish:
+      MainAction(title: sharing ? "Done" : "New capture", action: finish)
+    }
   }
 }
 

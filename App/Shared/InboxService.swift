@@ -1,8 +1,39 @@
 import Foundation
 import KnowledgeHubCore
+import Synchronization
+
+/// Shared with the picker so Back can invalidate even a completed lookup synchronously.
+final class DiscoveryAttempt: Sendable {
+  private let state = Mutex((cancelled: false, token: String?.none))
+
+  func cancel() {
+    state.withLock { $0 = (true, nil) }
+  }
+
+  fileprivate func check() throws {
+    try Task.checkCancellation()
+    if state.withLock({ $0.cancelled }) { throw CancellationError() }
+  }
+
+  fileprivate func remember(_ token: String) throws {
+    try state.withLock {
+      guard !$0.cancelled else { throw CancellationError() }
+      $0.token = token
+    }
+  }
+
+  /// Consume the selection once, including when confirmation fails.
+  fileprivate func takeToken() throws -> String {
+    try state.withLock {
+      guard let token = $0.token else { throw CancellationError() }
+      $0.token = nil
+      return token
+    }
+  }
+}
 
 struct RepositoryChoices: Sendable {
-  fileprivate let id: UUID
+  fileprivate let attempt: DiscoveryAttempt
   let repositories: [Repository]
 
   var initialSelection: Repository? {
@@ -23,11 +54,11 @@ actor InboxService {
   nonisolated let queue: CaptureQueue?
   private let fromExtension: Bool
   private var uploads: [UUID: Task<SaveOutcome, Never>] = [:]
+  private var resuming = false
+  private var pendingActivation = false
   private let keychain: any AccountStore
   private let client: GitHubClient
-  private var discoveryID: UUID?
-  private var pendingToken: String?
-  private var connecting: UUID?
+  private weak var discovery: DiscoveryAttempt?
 
   init(
     keychain: any AccountStore = AccountKeychain.shared, client: GitHubClient = GitHubClient(),
@@ -45,10 +76,12 @@ actor InboxService {
   }
 
   /// Supply a new token to connect or replace credentials. Omit it to switch repos.
-  func discover(token: String? = nil) async throws -> RepositoryChoices {
-    cancelDiscovery()
-    let id = UUID()
-    discoveryID = id
+  func discover(token: String? = nil, attempt: DiscoveryAttempt = DiscoveryAttempt()) async throws
+    -> RepositoryChoices
+  {
+    try attempt.check()
+    discovery?.cancel()
+    discovery = attempt
     do {
       let credential: String
       if let token {
@@ -57,52 +90,41 @@ actor InboxService {
         guard let saved = try await keychain.read() else { throw CaptureFailure.unconfigured }
         credential = saved.token
       }
-      try checkCurrent(id)
-      let repositories = try await client.repositories(token: credential)
-      try checkCurrent(id)
-      if !repositories.isEmpty { pendingToken = credential }
-      return RepositoryChoices(id: id, repositories: repositories)
+      let repositories = try await client.repositories(token: credential) { try attempt.check() }
+      try attempt.check()
+      if !repositories.isEmpty { try attempt.remember(credential) }
+      return RepositoryChoices(attempt: attempt, repositories: repositories)
     } catch {
-      try checkCurrent(id)
+      defer { attempt.cancel() }
+      try attempt.check()
       throw error
     }
-  }
-
-  private func checkCurrent(_ id: UUID) throws {
-    try Task.checkCancellation()
-    guard discoveryID == id else { throw CancellationError() }
-  }
-
-  /// Invalidate outstanding discovery and confirmation when editing the token or leaving setup.
-  func cancelDiscovery() {
-    discoveryID = nil
-    pendingToken = nil
-    connecting = nil
   }
 
   func connect(_ repository: Repository, from choices: RepositoryChoices) async throws -> Repository
   {
-    guard let token = pendingToken, discoveryID == choices.id, connecting == nil,
-      choices.repositories.contains(repository)
+    let attempt = choices.attempt
+    guard discovery === attempt, choices.repositories.contains(repository)
     else { throw CancellationError() }
-    connecting = choices.id
-    defer { if connecting == choices.id { connecting = nil } }
+    let token = try attempt.takeToken()
+    defer { attempt.cancel() }
+    try attempt.check()
+    let account: GitHubAccount
     do {
-      let account = try await client.connect(repository: repository, token: token)
-      try checkCurrent(choices.id)
-      try await keychain.store(account)
-      for upload in uploads.values { upload.cancel() }
-      try checkCurrent(choices.id)
-      cancelDiscovery()
-      return account.repository
+      account = try await client.connect(repository: repository, token: token)
     } catch {
-      try checkCurrent(choices.id)
+      try attempt.check()
       throw error
     }
+    try attempt.check()
+    try await keychain.store(account) { try attempt.check() }
+    // A successful Keychain write is committed even if the caller cancelled during it.
+    for upload in uploads.values { upload.cancel() }
+    return account.repository
   }
 
   func disconnect() async throws {
-    cancelDiscovery()
+    discovery?.cancel()
     try await keychain.remove()
     for upload in uploads.values { upload.cancel() }
   }
@@ -117,16 +139,19 @@ actor InboxService {
     return await deliver(note.id)
   }
 
-  func deliver(_ id: UUID, scheduled: Bool = false) async -> SaveOutcome {
+  func deliver(_ id: UUID, trigger: CaptureQueue.Trigger = .manual) async -> SaveOutcome {
     guard let queue else { return .failed(.storage) }
     if let active = uploads[id] { return await active.value }
     let task = Task { [client, keychain] in
-      await queue.deliver(id, client: client, scheduled: scheduled) {
+      await queue.deliver(id, client: client, trigger: trigger) {
         try await keychain.read()
       }
     }
     uploads[id] = task
     defer { uploads[id] = nil }
+    // Leaving the foreground stops scheduling. Keep the current queued transfer
+    // registered until it finishes so a returning caller joins the same task.
+    guard trigger == .manual else { return await task.value }
     return await withTaskCancellationHandler {
       await task.value
     } onCancel: {
@@ -134,23 +159,72 @@ actor InboxService {
     }
   }
 
+  func entry(_ id: UUID) throws -> QueueEntry {
+    guard let queue else { throw CaptureFailure.storage }
+    return try queue.entry(id)
+  }
+
   func entries() throws -> [QueueEntry] {
     guard let queue else { throw CaptureFailure.storage }
     return try queue.entries()
   }
 
+  func snapshot() throws -> (entries: [QueueEntry], hasUnreadable: Bool) {
+    guard let queue else { throw CaptureFailure.storage }
+    return try queue.snapshot()
+  }
+
+  enum UploadUpdate: Sendable {
+    case scanned([QueueEntry], hasUnreadable: Bool)
+    case starting(UUID)
+    case cleared(UUID)
+    case finished(QueueEntry)
+    case unreadable
+  }
+
   /// A foreground activation may restore access. After that, honor bounded retry dates.
-  func resume(onActivation: Bool, keeping draft: StagedAttachment? = nil) async {
-    if onActivation { try? queue?.cleanAbandonedFiles(keeping: draft) }
-    guard let items = try? entries() else { return }
+  func resume(
+    onActivation: Bool, keeping draft: StagedAttachment? = nil,
+    report: @MainActor @Sendable (UploadUpdate) -> Void = { _ in }
+  ) async {
+    guard !Task.isCancelled else { return }
+    if onActivation {
+      pendingActivation = true
+      try? queue?.cleanAbandonedFiles(keeping: draft)
+    }
+    guard let (items, unreadable) = try? snapshot() else {
+      await report(.unreadable)
+      return
+    }
+    // Reserve the entire serial batch before yielding to the UI. Later ticks
+    // refresh counts without joining the transfer or scheduling more work.
+    let scan = UploadUpdate.scanned(items, hasUnreadable: unreadable)
+    guard !resuming else {
+      await report(scan)
+      return
+    }
+    resuming = true
+    defer { resuming = false }
+    let onActivation = pendingActivation
+    pendingActivation = false
+    await report(scan)
     for item in items.reversed() {
       guard !Task.isCancelled else { return }
       switch item.state {
       case .saved, .conflicted, .failed: continue
       case .paused: if !onActivation { continue }
-      default: if !onActivation && !item.isDue(at: Date()) { continue }
+      default: if !item.isDue(at: Date()) { continue }
       }
-      _ = await deliver(item.id, scheduled: !onActivation)
+      await report(.starting(item.id))
+      guard !Task.isCancelled else { return }
+      _ = await deliver(item.id, trigger: onActivation ? .activation : .scheduled)
+      do {
+        if let latest = try queue?.entry(item.id) { await report(.finished(latest)) }
+      } catch CocoaError.fileReadNoSuchFile {
+        await report(.cleared(item.id))
+      } catch {
+        await report(.unreadable)
+      }
     }
   }
 }

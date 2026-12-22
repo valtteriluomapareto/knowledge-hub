@@ -21,6 +21,10 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
   var attempts = 0
   public internal(set) var uncertain = false
 
+  public func isCheckingConflict(at date: Date) -> Bool {
+    state == .conflicted && owner != nil && (nextAttempt ?? .distantPast) > date
+  }
+
   public func isDue(at date: Date) -> Bool {
     switch state {
     case .queued, .uploading, .unconfirmed:
@@ -30,6 +34,7 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
   }
 
   mutating func record(_ outcome: SaveOutcome, now: Date) {
+    let checkingConflict = state == .conflicted
     owner = nil
     nextAttempt = nil
     reason = nil
@@ -49,13 +54,19 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
     case .failed(let failure):
       reason = failure
       switch failure {
-      case .offline, .rateLimited, .unavailable:
+      case .offline, .rateLimited, .unavailable, .repositoryNotFound:
         state = uncertain ? .unconfirmed : .queued
       case .keychain, .authentication, .accessDenied, .unconfigured, .unsafeDestination,
         .destinationChanged:
         state = .paused
       default: state = .failed
       }
+    }
+    // Only successful repair lifts a conflict. An interrupted or inconclusive
+    // check must never opt the capture back into automatic delivery.
+    if checkingConflict && state != .saved {
+      state = .conflicted
+      if outcome == .unconfirmed { reason = .unavailable }
     }
     if state == .queued || state == .unconfirmed {
       let delay = reason == .rateLimited ? 60 : min(60, 2 << min(5, max(0, attempts - 1)))
@@ -141,29 +152,58 @@ public struct CaptureQueue: Sendable {
     }
   }
 
-  /// A snapshot for scheduling and history. Never retain all note bodies in memory.
+  /// Keep note bodies out of scheduling and History snapshots.
+  public func entry(_ id: UUID) throws -> QueueEntry {
+    var item = try read(id)
+    item.bytes = nil
+    return item
+  }
+
   public func entries() throws -> [QueueEntry] {
-    guard FileManager.default.fileExists(atPath: directory.path) else { return [] }
-    let urls = try FileManager.default.contentsOfDirectory(
-      at: directory, includingPropertiesForKeys: nil)
-    return urls.compactMap { url -> QueueEntry? in
+    try snapshot().entries
+  }
+
+  public func snapshot() throws -> (entries: [QueueEntry], hasUnreadable: Bool) {
+    let urls: [URL]
+    do {
+      urls = try FileManager.default.contentsOfDirectory(
+        at: directory, includingPropertiesForKeys: nil)
+    } catch CocoaError.fileReadNoSuchFile {
+      return ([], false)
+    }
+    var unreadable = false
+    let entries = urls.compactMap { url -> QueueEntry? in
       guard url.pathExtension == "plist",
         let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent)
       else { return nil }
-      // An unreadable record must not strand unrelated captures. Leave it on disk.
-      guard var item = try? read(id) else { return nil }
-      item.bytes = nil
-      return item
+      do {
+        return try entry(id)
+      } catch CocoaError.fileReadNoSuchFile {
+        // Another process may have just cleared a saved receipt.
+        return nil
+      } catch {
+        unreadable = true
+        return nil
+      }
     }.sorted { $0.created > $1.created }
+    return (entries, unreadable)
   }
 
+  public enum Trigger: Sendable { case manual, scheduled, activation }
+
   /// A crashed owner leaves a recoverable record. The lease exceeds one 30s request.
-  func claim(_ id: UUID, now: Date, scheduled: Bool = false) throws -> QueueEntry? {
+  func claim(_ id: UUID, now: Date, trigger: Trigger = .manual) throws -> QueueEntry? {
     try locked {
       var entry = try read(id)
-      if scheduled && !entry.isDue(at: now) { return nil }
+      // A stale scheduler snapshot must not override a newer retry deadline.
+      if trigger != .manual && !(trigger == .activation && entry.state == .paused) {
+        guard entry.isDue(at: now) else { return nil }
+      }
       switch entry.state {
-      case .saved, .conflicted: return nil
+      case .saved: return nil
+      case .conflicted:
+        guard trigger == .manual, !entry.isCheckingConflict(at: now) else { return nil }
+        if entry.owner != nil { entry.uncertain = true }
       case .uploading:
         guard entry.isDue(at: now) else { return nil }
         entry.uncertain = true
@@ -171,7 +211,8 @@ public struct CaptureQueue: Sendable {
       }
       entry.owner = UUID()
       entry.attempts += 1
-      entry.state = .uploading
+      // Retain manual-only eligibility on disk even if the owner dies.
+      if entry.state != .conflicted { entry.state = .uploading }
       if entry.attachment != nil { entry.attachmentVerified = false }
       entry.nextAttempt = now.addingTimeInterval(120)
       try write(entry)
@@ -185,7 +226,8 @@ public struct CaptureQueue: Sendable {
     do {
       try locked {
         var current = try read(claim.id)
-        guard current.owner == claim.owner, !current.isDue(at: now) else {
+        guard current.owner == claim.owner, let deadline = current.nextAttempt, deadline > now
+        else {
           throw CancellationError()
         }
         if let verified { current.attachmentVerified = verified }
@@ -214,11 +256,11 @@ public struct CaptureQueue: Sendable {
   }
 
   public func deliver(
-    _ id: UUID, client: GitHubClient, scheduled: Bool = false,
+    _ id: UUID, client: GitHubClient, trigger: Trigger = .manual,
     credentials: @escaping @Sendable () async throws -> GitHubAccount?
   ) async -> SaveOutcome {
     do {
-      guard let entry = try claim(id, now: Date(), scheduled: scheduled) else {
+      guard let entry = try claim(id, now: Date(), trigger: trigger) else {
         return try result(id)
       }
       let outcome = await deliverClaim(entry, client: client, credentials: credentials)
@@ -270,25 +312,34 @@ public struct CaptureQueue: Sendable {
     guard let bytes = entry.bytes else { return .failed(.storage) }
     do {
       guard let account = try await credentials() else { return .failed(.unconfigured) }
-      let authorize: @Sendable () async throws -> Void = {
-        guard let latest = try await credentials() else { throw CaptureFailure.unconfigured }
+      let client = client.authorizingRequests {
+        let current: GitHubAccount?
+        do {
+          current = try await credentials()
+        } catch is CancellationError {
+          throw CancellationError()
+        } catch let reason as CaptureFailure {
+          throw reason
+        } catch {
+          throw CaptureFailure.keychain
+        }
+        guard let latest = current else { throw CaptureFailure.unconfigured }
         guard latest.repository == entry.repository else { throw CaptureFailure.destinationChanged }
         guard latest.token == account.token else { throw CaptureFailure.authentication }
         try renew(entry)
       }
+      let note = InboxNote(entry: entry, bytes: bytes)
+      let recheck = entry.state == .conflicted || entry.attempts > 1
       if let info = entry.attachment, let path = entry.attachmentPath {
         if let stop = try await client.ensureAttachment(
           info, path: path, repository: entry.repository,
-          account: account, local: payload(entry.id),
-          beforeWrite: authorize)
+          account: account, local: payload(entry.id), existingNote: recheck ? note : nil)
         {
           return stop
         }
         try renew(entry, verified: true)
       }
-      return await client.save(
-        InboxNote(entry: entry, bytes: bytes), using: account,
-        recheck: entry.attempts > 1, beforeWrite: authorize)
+      return try await client.saveNote(note, using: account, recheck: recheck)
     } catch let write as GitHubClient.UnverifiedWrite {
       do { try renew(entry, uncertain: true) } catch { return .unconfirmed }
       return .failed(write.reason)
