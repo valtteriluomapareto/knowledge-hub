@@ -9,9 +9,6 @@ final class ShareViewController: UIViewController {
   override func viewDidLoad() {
     super.viewDidLoad()
     view.backgroundColor = .clear
-    let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
-    let providers = items.flatMap { $0.attachments ?? [] }
-    let fallback = items.compactMap { $0.attributedContentText?.string }.first
     let sheet = ShareSheet(close: { [weak self] in self?.finish() })
     let host = UIHostingController(rootView: sheet)
     host.view.backgroundColor = .clear
@@ -21,14 +18,28 @@ final class ShareViewController: UIViewController {
     view.addSubview(host.view)
     host.didMove(toParent: self)
 
+    load(host)
+  }
+
+  private func load(_ host: UIHostingController<ShareSheet>) {
+    guard !completed else { return }
+    let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
+    let providers = items.flatMap { $0.attachments ?? [] }
+    let close = host.rootView.close
+    host.rootView = ShareSheet(close: close)
+    loading?.cancel()
     loading = Task { [weak self, weak host] in
       let draft: Capture
       do {
-        draft = try await ShareInput.capture(providers, fallback: fallback)
+        draft = try await ShareInput.sharedCapture(
+          providers, fallback: items.lazy.compactMap { $0.attributedContentText?.string }.first)
       } catch {
         guard !Task.isCancelled, self?.completed == false else { return }
         host?.rootView = ShareSheet(
-          error: error as? CaptureFailure ?? .invalidAttachment, close: sheet.close)
+          error: error as? CaptureFailure ?? .invalidAttachment, close: close,
+          retry: { [weak self, weak host] in
+            if let host { self?.load(host) }
+          })
         return
       }
       guard !Task.isCancelled, let self, !completed else { return }
@@ -36,9 +47,11 @@ final class ShareViewController: UIViewController {
       self.editor = editor
       await editor.refresh()
       guard !Task.isCancelled, !completed else { return }
-      host?.rootView = ShareSheet(editor: editor, close: sheet.close) { [weak self] protect in
-        self?.isModalInPresentation = protect
-      }
+      host?.rootView = ShareSheet(
+        editor: editor, close: close,
+        protectDismissal: { [weak self] protect in
+          self?.isModalInPresentation = protect
+        })
     }
   }
 
@@ -69,7 +82,18 @@ private struct ShareSheet: View {
   var editor: CaptureEditor?
   var error: CaptureFailure?
   let close: () -> Void
+  var retry: (() -> Void)?
   var protectDismissal: (Bool) -> Void = { _ in }
+
+  private func errorTitle(_ error: CaptureFailure) -> String {
+    switch error {
+    case .unconfigured: "Connect to GitHub first"
+    case .keychain: "Unlock your iPhone"
+    case .invalidAttachment: "Couldn’t read file"
+    case .attachmentTooLarge: "File too large"
+    default: "Can’t share this item"
+    }
+  }
 
   private var height: CGFloat {
     switch editor?.session.state {
@@ -89,27 +113,26 @@ private struct ShareSheet: View {
             protectDismissal(protect)
           }
       } else {
-        HStack {
-          Brand()
-          Spacer()
-          RoundButton(title: "Close", icon: "xmark", action: close)
-        }.padding(.horizontal, 20).padding(.top, 8)
+        SheetHeader(action: close)
         if let error {
           HubPage {
             Image(systemName: "xmark.circle").font(.title).foregroundStyle(Hub.error).padding(
               .top, 24)
-            Text(
-              error == .attachmentTooLarge
-                ? "File too large"
-                : error == .invalidAttachment ? "Couldn’t read file" : "Can’t share this item"
-            ).font(.title.bold()).accessibilityAddTraits(.isHeader).padding(.vertical, 16)
+            Text(errorTitle(error)).font(.title.bold()).accessibilityAddTraits(.isHeader).padding(
+              .vertical, 16)
             Text(
               error == .attachmentTooLarge
                 ? "The share sheet accepts up to 10 MB. For files up to 40 MB, enable Allow large attachments in Uplink Settings and use the paperclip in the app."
-                : error.message
+                : error == .unconfigured
+                  ? "Open Uplink and connect a private repository. Then share this item again."
+                  : error.message
             ).font(.subheadline).foregroundStyle(Hub.muted)
             Spacer(minLength: 24)
-            MainAction(title: "Done", action: close)
+            if error == .keychain, let retry {
+              MainAction(title: "Try again", icon: "arrow.clockwise", action: retry)
+            } else {
+              MainAction(title: "Done", action: close)
+            }
           }
         } else {
           ProgressView().frame(maxHeight: .infinity)

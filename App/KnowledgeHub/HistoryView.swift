@@ -13,50 +13,48 @@ struct HistoryView: View {
   @Environment(\.scenePhase) private var phase
 
   var body: some View {
-    HubPage {
-      HStack {
-        Text("History").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
-        Spacer()
-        RoundButton(title: "Close history", icon: "xmark") { dismiss() }
-      }.padding(.top, 24).padding(.bottom, 24)
-      if history.failed {
-        VStack(alignment: .leading, spacing: 8) {
-          Label("Couldn’t update history", systemImage: "xmark.circle")
-            .font(.headline).foregroundStyle(Hub.error)
-          Text("Unlock this iPhone and try again.").font(.subheadline).foregroundStyle(Hub.muted)
-        }.hubPanel().padding(.bottom, 16)
-      }
-      if !history.loaded {
-        ProgressView().frame(maxWidth: .infinity)
-      } else if history.items.isEmpty && !history.failed {
-        Spacer()
-        VStack(spacing: 16) {
-          Image(systemName: "square.and.arrow.down").font(.largeTitle)
-            .frame(width: 82, height: 82).background(Hub.panel, in: Circle())
-          Text("No captures yet").font(.title2.bold())
-          Text("Notes saved or queued on this iPhone will appear here.")
-            .foregroundStyle(Hub.muted)
-        }.padding(.horizontal, 24).multilineTextAlignment(.center).frame(maxWidth: .infinity)
-        Spacer()
-      } else {
-        LazyVStack(alignment: .leading, spacing: 12) {
-          ForEach(history.items) { item in
-            HistoryRow(
-              item: item, busy: history.retrying.contains(item.id),
-              discard: {
-                selected = item
+    VStack(spacing: 0) {
+      SheetHeader(title: "History") { dismiss() }
+      HubPage {
+        if history.failed {
+          VStack(alignment: .leading, spacing: 8) {
+            Label("Couldn’t update history", systemImage: "xmark.circle")
+              .font(.headline).foregroundStyle(Hub.error)
+            Text("Unlock this iPhone and try again.").font(.subheadline).foregroundStyle(Hub.muted)
+          }.hubPanel().padding(.bottom, 16)
+        }
+        if !history.loaded {
+          ProgressView().frame(maxWidth: .infinity)
+        } else if history.items.isEmpty && !history.failed {
+          Spacer()
+          VStack(spacing: 16) {
+            Image(systemName: "square.and.arrow.down").font(.largeTitle)
+              .frame(width: 82, height: 82).background(Hub.panel, in: Circle())
+            Text("No captures yet").font(.title2.bold())
+            Text("Notes saved or queued on this iPhone will appear here.")
+              .foregroundStyle(Hub.muted)
+          }.padding(.horizontal, 24).multilineTextAlignment(.center).frame(maxWidth: .infinity)
+          Spacer()
+        } else {
+          LazyVStack(alignment: .leading, spacing: 12) {
+            ForEach(history.items) { item in
+              HistoryRow(
+                item: item, busy: history.retrying.contains(item.id),
+                discard: {
+                  selected = item
+                }
+              ) {
+                Task { await history.retry(item.id, session: session) }
               }
-            ) {
-              Task { await history.retry(item.id, session: session) }
             }
           }
-        }
-        if history.items.contains(where: { $0.state == .saved }) {
-          Button("Clear completed history", systemImage: "trash") { confirmClear = true }
-            .disabled(history.clearing)
-            .font(.headline).foregroundStyle(Hub.error).frame(maxWidth: .infinity, minHeight: 44)
-            .padding(
-              .vertical, 12)
+          if history.items.contains(where: { $0.state == .saved }) {
+            Button("Clear completed history", systemImage: "trash") { confirmClear = true }
+              .disabled(history.clearing)
+              .font(.headline).foregroundStyle(Hub.error).frame(maxWidth: .infinity, minHeight: 44)
+              .padding(
+                .vertical, 12)
+          }
         }
       }
     }
@@ -110,6 +108,11 @@ struct HistoryView: View {
     } message: {
       Text("Uplink won’t retry this upload. Its local attachment couldn’t be removed yet.")
     }
+    .announceResult(
+      history.announcement,
+      active: phase == .active && selected == nil && !confirmClear && !discardFailed
+        && !cleanupPending
+    )
     .task(id: phase) {
       guard phase == .active else { return }
       while !Task.isCancelled {

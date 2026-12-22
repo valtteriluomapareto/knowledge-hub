@@ -42,7 +42,9 @@
 
 You can also type a note, paste a link or attach a file in Uplink. The save
 button stays above the keyboard. If the share sheet asks you to connect, finish
-setup in Uplink and share the item again.
+setup in Uplink and share the item again. Uplink checks for a destination
+before importing a shared file. If the Keychain is locked, unlock your
+iPhone and tap **Try again**.
 
 ## Markdown notes
 
@@ -54,6 +56,10 @@ on your default branch.
 - **Attachment** · `inbox/assets/<id>.<extension>` holds the original file.
   Uplink verifies it before creating the note with a relative link. These are
   separate commits. If the note fails, the file can remain on GitHub.
+
+Shared text and links over 1,000,000 UTF-8 bytes are rejected without truncation.
+The final Markdown note must also fit within that limit, including the source,
+metadata and comment.
 
 <details>
 <summary>Link formatting and attachment filenames</summary>
@@ -167,8 +173,11 @@ original URL separately.
 
 If GitHub rejects the token, use **Settings → Update token**, then retry from
 History. A 404 can also mean the token lacks access. Check the repository
-and **Contents** permissions. Once connected, **Check connection** verifies
-the repository ID, privacy and default branch without testing write access.
+and **Contents** permissions.
+
+In Settings, **Saved destination** shows the repository configured on this iPhone.
+Tap **Check connection** to verify its ID, private visibility and default branch
+with GitHub. This check does not write a file or establish write access.
 
 Switching repositories leaves pending captures at their original destination.
 Settings shows pending counts and destinations before you switch and warns if

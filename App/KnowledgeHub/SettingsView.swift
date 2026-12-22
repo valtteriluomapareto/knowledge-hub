@@ -22,41 +22,37 @@ struct SettingsView: View {
   }
 
   var body: some View {
-    HubPage {
-      HStack {
-        RoundButton(title: root ? "Close" : "Back", icon: root ? "xmark" : "chevron.left") {
-          lookup?.cancel()
-          if root { dismiss() } else { setup.back() }
+    VStack(spacing: 0) {
+      SheetHeader(title: "Settings", back: !root) {
+        lookup?.cancel()
+        if root { dismiss() } else { setup.back() }
+      }
+      HubPage {
+        switch setup.page {
+        case .connected:
+          if let repo = setup.repository { connected(repo) }
+        case .token: tokenEntry
+        case .loading:
+          Spacer()
+          VStack(spacing: 16) {
+            ProgressView().controlSize(.large)
+            Text("Finding repositories").font(.title.bold()).accessibilityAddTraits(.isHeader)
+            Text("Checking access on GitHub…").foregroundStyle(Hub.muted)
+          }.frame(maxWidth: .infinity).multilineTextAlignment(.center)
+          Spacer()
+        case .picker:
+          if let choices = setup.choices, !choices.repositories.isEmpty {
+            picker(choices.repositories)
+          } else {
+            retry(
+              "No repositories found",
+              "This token can’t see any private repositories. Check its repository access on GitHub, then try again."
+            )
+          }
+        case .failed:
+          let failure = setup.error ?? .unavailable
+          retry(failure == .offline ? "Can’t reach GitHub" : "Can’t connect", failure.message)
         }
-        Spacer()
-        Text("Settings").font(.headline)
-        Spacer()
-        Color.clear.frame(width: 44, height: 44)
-      }.padding(.top, 24)
-      switch setup.page {
-      case .connected:
-        if let repo = setup.repository { connected(repo) }
-      case .token: tokenEntry
-      case .loading:
-        Spacer()
-        VStack(spacing: 16) {
-          ProgressView().controlSize(.large)
-          Text("Finding repositories").font(.title.bold()).accessibilityAddTraits(.isHeader)
-          Text("Checking access on GitHub…").foregroundStyle(Hub.muted)
-        }.frame(maxWidth: .infinity).multilineTextAlignment(.center)
-        Spacer()
-      case .picker:
-        if let choices = setup.choices, !choices.repositories.isEmpty {
-          picker(choices.repositories)
-        } else {
-          retry(
-            "No repositories found",
-            "This token can’t see any private repositories. Check its repository access on GitHub, then try again."
-          )
-        }
-      case .failed:
-        let failure = setup.error ?? .unavailable
-        retry(failure == .offline ? "Can’t reach GitHub" : "Can’t connect", failure.message)
       }
     }
     .safeAreaInset(edge: .bottom, spacing: 0) {
@@ -70,6 +66,7 @@ struct SettingsView: View {
     .onChange(of: scenePhase) { if scenePhase != .active { setup.revealed = false } }
     .disabled(setup.committing)
     .interactiveDismissDisabled(setup.committing)
+    .announceResult(setup.announcement, active: scenePhase == .active && !confirmDisconnect)
     .task { await setup.open(intent) }
     .onDisappear {
       lookup?.cancel()
@@ -252,12 +249,11 @@ struct SettingsView: View {
   @ViewBuilder private func connected(_ repo: Repository) -> some View {
     heading("GitHub")
     if setup.error == nil && setup.verified == nil && !setup.checking {
-      Label("Private repository connected", systemImage: "checkmark.circle")
-        .foregroundStyle(Hub.success).font(.headline).padding(.top, 8)
+      Text("Saved destination").font(.headline).foregroundStyle(Hub.muted).padding(.top, 8)
     }
     VStack(alignment: .leading, spacing: 16) {
       VStack(spacing: 0) {
-        row("Repository", "lock", value: repo.displayName)
+        row("Repository", "book.closed", value: repo.displayName)
         HubRule()
         row("Branch", "arrow.triangle.branch", value: repo.branch)
         HubRule()
