@@ -333,6 +333,11 @@ Confirm each pause points to Change repository, and that choosing the repository
 again delivers one copy to the new name and branch. Repeat with an unconfirmed note
 after switching the default to another existing branch. Expect no second copy.
 
+On a small display at accessibility text sizes, scroll through a long History,
+Settings and the repository picker. Close or Back should stay visible at the
+leading edge and come before the page content in VoiceOver. Repeat in Share
+with the keyboard open, during private-link review and on the receipt.
+
 Check that Close warns before losing edits, that updating the token starts masked
 after Back, and that setup preserves a draft. With a slow connection, go back
 during discovery and check that late results do not reopen the picker. Try an
