@@ -297,6 +297,12 @@ In both hosts use synthetic links only. Check a URL with an embedded username,
 a signed query, an ordinary fragment and an edited source. Cancel the review,
 then choose removal. Verify the preview, recovery copy, source metadata, Markdown
 and offline retry all use the chosen version. Repeat with explicit original save.
+From Photos and Files, swipe down before editing, after adding and reverting
+a comment, during a save and after completion. Repeat with the keyboard up and
+down. Confirm edits and active saves block the swipe, Close still asks before
+discarding, and only the unqueued draft disappears on dismissal. Confirm queued
+payloads survive. Include the sensitive-link preview and a failed local save.
+
 Check that Close warns before losing edits, that updating the token starts masked
 after Back, and that setup preserves a draft. With a slow connection, go back
 during discovery and check that late results do not reopen the picker. Try an

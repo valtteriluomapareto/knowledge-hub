@@ -284,3 +284,55 @@ extension CaptureEditorTests {
     #expect(editor.session.note == nil)
   }
 }
+
+extension CaptureEditorTests {
+  @Test func shareDismissalTracksUnsavedChanges() async throws {
+    let service = InboxService(keychain: LinkAccount(repository: repo), queue: nil)
+    let editor = CaptureEditor(draft: Capture(text: "Original"), service: service)
+    await editor.refresh()
+    #expect(!editor.protectShareDraft)
+    editor.draft.comment = "Edit"
+    #expect(editor.protectShareDraft)
+    editor.draft.comment = ""
+    #expect(!editor.protectShareDraft)
+    editor.draft.text = "Changed"
+    await editor.save()
+    #expect(editor.session.lastError == .storage)
+    #expect(editor.protectShareDraft)
+    #expect(CaptureEditor.protectShareDraft(state: .saving, edited: false))
+    #expect(!CaptureEditor.protectShareDraft(state: .finished(.unconfirmed), edited: true))
+  }
+
+  @Test(arguments: [true, false]) func dismissOnlyDeletesUnqueuedStage(enqueue: Bool) async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let queue = CaptureQueue(directory: dir)
+    let input = dir.appending(path: "fixture.csv")
+    let bytes = Data(repeating: 65, count: 1_000_001)
+    try bytes.write(to: input)
+    let file = try queue.stage(input, as: .file)
+    let service = InboxService(
+      keychain: LinkAccount(repository: repo), queue: queue, fromExtension: true)
+    let editor = CaptureEditor(draft: Capture(attachment: file), service: service)
+    await editor.refresh()
+    #expect(FileManager.default.fileExists(atPath: file.url.path))
+    editor.draft.comment = "A note"
+    if enqueue {
+      await editor.save()
+      #expect(editor.session.state == .finished(.queued))
+      #expect(!editor.protectShareDraft)
+    }
+    editor.endShare()
+    editor.endShare()
+    #expect(!FileManager.default.fileExists(atPath: file.url.path))
+    #expect(try Data(contentsOf: input) == bytes)
+    if enqueue {
+      let note = try #require(editor.session.note)
+      #expect(try queue.read(note.id).bytes == note.bytes)
+      #expect(try Data(contentsOf: queue.payload(note.id)) == bytes)
+    } else {
+      #expect(try queue.entries().isEmpty)
+    }
+  }
+}

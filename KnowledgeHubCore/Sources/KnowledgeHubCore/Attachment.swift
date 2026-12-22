@@ -81,7 +81,10 @@ public final class StagedAttachment: Sendable {
     self.info = info
     self.url = url
   }
-  deinit { try? FileManager.default.removeItem(at: url) }
+  /// The extension may be suspended before deinit. The queue owns a separate link.
+  public func discardDraft() { try? FileManager.default.removeItem(at: url) }
+
+  deinit { discardDraft() }
 }
 
 extension CaptureQueue {

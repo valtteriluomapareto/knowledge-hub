@@ -23,6 +23,10 @@ repository. Open Uplink on your iPhone or start a capture from the share sheet.
 
 <img src="docs/images/new-capture.png" width="270" alt="New capture with link or text, optional comment and a private destination">
 
+In the share sheet, swipe down to dismiss an unchanged capture. Once you
+edit or start saving, use Close and confirm before leaving. Closing a queued
+capture keeps its note and attachment available for upload.
+
 ## Private links
 
 Uplink rejects standalone HTTP and HTTPS links containing a username or password.
