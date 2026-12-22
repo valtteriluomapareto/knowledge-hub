@@ -52,7 +52,7 @@ actor InboxService {
   }
 
   nonisolated let queue: CaptureQueue?
-  private let fromExtension: Bool
+  nonisolated let fromExtension: Bool
   private var uploads: [UUID: Task<SaveOutcome, Never>] = [:]
   private var resuming = false
   private var pendingActivation = false
@@ -169,7 +169,14 @@ actor InboxService {
     return try queue.entries()
   }
 
+  #if DEBUG
+    private(set) var snapshotCount = 0
+  #endif
+
   func snapshot() throws -> (entries: [QueueEntry], hasUnreadable: Bool) {
+    #if DEBUG
+      snapshotCount += 1
+    #endif
     guard let queue else { throw CaptureFailure.storage }
     return try queue.snapshot()
   }

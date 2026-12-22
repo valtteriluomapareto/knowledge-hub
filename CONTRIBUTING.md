@@ -308,6 +308,9 @@ Mac off, share a public URL and selected text separately, add comments and verif
 file per capture under `inbox/`. Check the original URL after editing the body, compare
 the bytes, try an offline save, and verify that disconnecting in the app removes
 extension access. The hosted Keychain test runs in the app process only.
+Share generated text and links just below, at and above 1,000,000 UTF-8 bytes.
+Include multibyte characters and a large fallback title. Check extension memory
+on the phone. Oversized input must show an error without queuing a partial note.
 In both hosts use synthetic links only. Check a URL with an embedded username,
 a signed query, an ordinary fragment and an edited source. Cancel the review,
 then choose removal. Verify the preview, recovery copy, source metadata, Markdown
@@ -369,6 +372,11 @@ and that files over 1 MB can save directly from the app. Share one JPEG, PNG and
 HEIC from Photos and a PDF from Files, each with and without a comment. Compare
 the bytes with the representation the provider returned. Follow the Markdown link
 from GitHub and Obsidian. Try the same filename twice and check for distinct paths.
+
+With no account configured, share a 10 MB file and check that setup appears
+without importing the file. Try a link with an image preview and confirm the URL
+still appears. Check disconnected History in the app. After connecting, share the
+file again and verify normal staging.
 
 Test 999,999, 1,000,000 and 1,000,001 bytes, then 9,999,999, 10,000,000 and
 10,000,001 bytes. Check extension memory at the cap and that large uploads wait for

@@ -9,67 +9,100 @@ enum ShareInput {
     where provider.hasItemConformingToTypeIdentifier(UTType.url.identifier)
       && !provider.hasItemConformingToTypeIdentifier(UTType.fileURL.identifier)
     {
-      guard !Task.isCancelled else { return nil }
-      if let value = await string(from: provider, type: .url),
-        let url = try Capture.standaloneLink(value), !Task.isCancelled
-      {
+      try Task.checkCancellation()
+      guard let value = try await string(from: provider, type: .url) else { continue }
+      try checkSize(value)
+      if let url = try checkedLink(value) {
         return Capture(text: url.absoluteString, sourceURL: url)
       }
     }
     return nil
   }
 
-  private static func text(_ providers: [NSItemProvider], fallback: String?) async throws
+  private static func text(_ providers: [NSItemProvider], fallback: () -> String?) async throws
     -> Capture?
   {
     for provider in providers
     where provider.hasItemConformingToTypeIdentifier(UTType.plainText.identifier) {
-      guard !Task.isCancelled else { return nil }
-      if let text = await string(from: provider, type: .plainText),
+      try Task.checkCancellation()
+      if let text = try await string(from: provider, type: .plainText),
         let capture = try plainText(text)
       {
         return capture
       }
     }
-    return try plainText(fallback)
+    try Task.checkCancellation()
+    return try plainText(fallback())
   }
 
   private static func plainText(_ text: String?) throws -> Capture? {
-    guard !Task.isCancelled, let text else { return nil }
+    try Task.checkCancellation()
+    guard let text else { return nil }
+    try checkSize(text)
     let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-    guard !trimmed.isEmpty, !trimmed.lowercased().hasPrefix("file:/") else { return nil }
-    _ = try Capture.standaloneLink(text)
+    guard !trimmed.isEmpty, trimmed.prefix(6).lowercased() != "file:/" else { return nil }
+    _ = try checkedLink(text)
     return Capture(text: text)
   }
 
-  private static func string(from provider: NSItemProvider, type: UTType) async -> String? {
+  private static func checkSize(_ text: String) throws {
+    guard text.utf8.count <= InboxNote.maximumBytes else { throw CaptureFailure.tooLarge }
+  }
+
+  private static func checkedLink(_ text: String) throws -> URL? {
+    guard let url = try Capture.standaloneLink(text) else { return nil }
+    // Percent encoding may make a URL larger than its input.
+    try checkSize(url.absoluteString)
+    return url
+  }
+
+  private static func string(from provider: NSItemProvider, type: UTType) async throws -> String? {
     if type == .url, provider.canLoadObject(ofClass: NSURL.self) {
       let loaded: String? = await withCheckedContinuation { continuation in
         provider.loadObject(ofClass: NSURL.self) { value, _ in
           continuation.resume(returning: (value as? URL)?.absoluteString)
         }
       }
+      try Task.checkCancellation()
       if let loaded { return loaded }
     }
-    return await withCheckedContinuation { continuation in
+    let result: String? = try await withCheckedThrowingContinuation { continuation in
       provider.loadItem(forTypeIdentifier: type.identifier) { value, error in
         let text: String?
         switch value {
         case let url as URL: text = url.absoluteString
         case let string as String: text = string
-        case let data as Data: text = String(data: data, encoding: .utf8)
+        case let data as Data:
+          guard data.count <= InboxNote.maximumBytes else {
+            continuation.resume(throwing: CaptureFailure.tooLarge)
+            return
+          }
+          text = String(data: data, encoding: .utf8)
         default: text = nil
         }
         continuation.resume(returning: error == nil ? text : nil)
       }
     }
+    try Task.checkCancellation()
+    return result
   }
 }
 
 extension ShareInput {
+  /// Keep URL and text previews available even before setup. Files require a destination.
+  static func sharedCapture(
+    _ providers: [NSItemProvider], fallback: @autoclosure () -> String? = nil,
+    service: InboxService = .shared
+  ) async throws -> Capture {
+    try await capture(providers, fallback: fallback(), queue: service.queue) {
+      guard try await service.destination() != nil else { throw CaptureFailure.unconfigured }
+    }
+  }
+
   static func capture(
-    _ providers: [NSItemProvider], fallback: String? = nil,
-    queue: CaptureQueue? = InboxService.sharedQueue, allowLarge: Bool = false
+    _ providers: [NSItemProvider], fallback: @autoclosure () -> String? = nil,
+    queue: CaptureQueue? = InboxService.sharedQueue, allowLarge: Bool = false,
+    beforeFile: () async throws -> Void = {}
   ) async throws -> Capture {
     // A shared page may include a preview image, even on a separate provider.
     if let link = try await webLink(providers) { return link }
@@ -84,6 +117,7 @@ extension ShareInput {
       // A file URL on its own is neither file bytes nor permission to open a local path.
       guard let type = fileType(provider) else { throw CaptureFailure.invalidAttachment }
       let kind = AttachmentInfo.Kind.allCases.first { type.conforms(to: $0.type) } ?? .file
+      try await beforeFile()
       guard let queue else { throw CaptureFailure.storage }
       try Task.checkCancellation()
       let name = provider.suggestedName
