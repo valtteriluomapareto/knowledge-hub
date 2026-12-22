@@ -49,20 +49,20 @@ public struct AttachmentInfo: Codable, Sendable {
     data.count == size && Data(SHA256.hash(data: data)) == digest
   }
 
-  init(kind: Kind, url: URL, size: Int, digest: Data, suffix: String?) throws {
-    if kind == .pdf {
-      guard let document = CGPDFDocument(url as CFURL), document.numberOfPages > 0
-      else {
+  init(kind hint: Kind, url: URL, size: Int, digest: Data, suffix: String?) throws {
+    switch hint {
+    case .pdf:
+      guard let document = CGPDFDocument(url as CFURL), document.numberOfPages > 0 else {
         throw CaptureFailure.invalidAttachment
       }
-    } else if kind != .file {
-      guard let image = CGImageSourceCreateWithURL(url as CFURL, nil),
-        let type = CGImageSourceGetType(image), type as String == kind.type.identifier,
-        CGImageSourceGetCount(image) > 0, CGImageSourceGetStatus(image) == .statusComplete,
-        CGImageSourceCopyPropertiesAtIndex(image, 0, nil) != nil
-      else { throw CaptureFailure.invalidAttachment }
+      kind = .pdf
+    case .jpeg, .png, .heic:
+      // Use the staged bytes for the link extension. Recognition is not an integrity check.
+      let type = CGImageSourceCreateWithURL(url as CFURL, nil).flatMap(CGImageSourceGetType)
+      kind = [Kind.jpeg, .png, .heic].first { $0.type.identifier == type as String? } ?? .file
+    case .file:
+      kind = .file
     }
-    self.kind = kind
     self.suffix = kind == .file ? Self.normalized(suffix) : nil
     self.size = size
     self.digest = digest

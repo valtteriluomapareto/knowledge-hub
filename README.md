@@ -80,8 +80,11 @@ repository rules may impose a lower limit.
 
 The file goes to `inbox/assets/<id>.<extension>`. The editor displays the filename
 while the draft is open. Uplink leaves the name out of queue records and
-repository paths. Missing or unusual extensions use `.bin`. Some formats download
-when you follow the link. Uplink reads the file back
+repository paths. For files labeled JPEG, PNG or HEIC, Uplink uses the image
+format it recognizes for the link extension. Unrecognized images are saved
+as ordinary files and may not open in an image viewer. Missing or unusual
+file extensions use `.bin`. Some formats download when you follow the link.
+Uplink reads the file back
 and checks its contents before creating `inbox/<id>.md` with a relative link.
 History shows both paths while the save is pending. A retry rechecks the file
 and can restore it from the local copy. If the contents differ, the upload stops.

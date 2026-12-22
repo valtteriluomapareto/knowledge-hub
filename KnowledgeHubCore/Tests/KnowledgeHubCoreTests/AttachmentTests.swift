@@ -113,7 +113,7 @@ struct AttachmentTests {
     }
     #expect(throws: CaptureFailure.attachmentTooLarge) { try stage(Data(count: 10_000_001)) }
     #expect(throws: CaptureFailure.invalidAttachment) { try stage(Data()) }
-    #expect(throws: CaptureFailure.invalidAttachment) { try stage(Data("fake".utf8)) }
+    #expect(try stage(Data("fake".utf8)).info.kind == .file)
   }
 
   @Test func lostResponsesResumeAtSamePaths() async throws {
@@ -178,7 +178,7 @@ struct AttachmentTests {
 }
 
 extension AttachmentTests {
-  @Test(arguments: [AttachmentInfo.Kind.jpeg, .heic, .pdf])
+  @Test(arguments: [AttachmentInfo.Kind.jpeg, .heic, .png, .pdf])
   func originalFileAndRelativeLink(_ kind: AttachmentInfo.Kind) async throws {
     defer { clean() }
     let bytes: Data
@@ -192,6 +192,8 @@ extension AttachmentTests {
       pdf.endPDFPage()
       pdf.closePDF()
       bytes = output as Data
+    } else if kind == .png {
+      bytes = sample
     } else {
       // Synthetic 64x64 squares. CI runners need only an image reader, not an HEIC encoder.
       let fixture = try #require(
@@ -200,16 +202,23 @@ extension AttachmentTests {
       bytes = try Data(contentsOf: fixture)
     }
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let url = folder.appending(path: "source")
+    let suffix = kind == .pdf ? "pdf" : kind == .jpeg ? "png" : "jpg"
+    let url = folder.appending(path: "source." + suffix)
     try bytes.write(to: url)
-    #expect(throws: CaptureFailure.invalidAttachment) { try queue.stage(url, as: .png) }
-    let staged = try queue.stage(url, as: kind)
+    let staged = try queue.stage(url, as: .file)
+    #expect(staged.info.kind == kind)
+    #expect(staged.info.matches(bytes))
     let note = try InboxNote(capture: Capture(attachment: staged), repository: repo)
     try queue.enqueue(note)
     let relative = "assets/\(note.id.uuidString.lowercased()).\(kind.rawValue)"
     #expect(String(decoding: note.bytes, as: UTF8.self).contains("](\(relative))"))
+    let asset = "inbox/" + relative
+    #expect(try queue.read(note.id).attachmentPath == asset)
+    await server.lose(asset)
+    #expect(await deliver(note.id) == .unconfirmed)
     _ = await deliver(note.id)
-    #expect(await server.content["inbox/" + relative] == bytes)
+    #expect(await server.writes == [asset, note.path])
+    #expect(await server.content[asset] == bytes)
     #expect(await server.content[note.path] == note.bytes)
   }
 
@@ -337,8 +346,13 @@ extension AttachmentTests {
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     #expect(throws: CaptureFailure.invalidAttachment) { try queue.stage(folder, as: .file) }
     let url = folder.appending(path: "bad.png")
-    try Data("invalid".utf8).write(to: url)
-    #expect(throws: CaptureFailure.invalidAttachment) { try queue.stage(url, as: .file) }
+    let unknown = Data("invalid".utf8)
+    try unknown.write(to: url)
+    let opaque = try queue.stage(url, as: .file)
+    #expect(opaque.info.kind == .file)
+    #expect(opaque.info.matches(unknown))
+    #expect(opaque.info.relativePath(UUID()).hasSuffix(".png"))
+    #expect(throws: CaptureFailure.invalidAttachment) { try queue.stage(url, as: .pdf) }
     let raw = folder.appending(path: "opaque")
     try Data(count: 10_000_001).write(to: raw)
     #expect(throws: CaptureFailure.attachmentTooLarge) { try queue.stage(raw, as: .file) }
