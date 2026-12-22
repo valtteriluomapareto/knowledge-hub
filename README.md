@@ -90,7 +90,9 @@ means GitHub confirmed the write or the file matched byte for byte. If local sto
 fails, keep the editor open and try again. For text and links, **Copy Markdown** is available during save recovery only. It copies the visible body and comment, so copy the original URL separately if you edited it.
 
 Reopen Uplink while online and unlocked to resume. The app retries transient
-failures while active. Reopening the app or closing Settings respects the next
+failures while active. Opening Settings or briefly leaving Uplink pauses new
+uploads while the current queued transfer can finish. iOS may still suspend the
+app in the background. Reopening Uplink or closing Settings respects the next
 automatic retry time. Reconnecting alone doesn’t wake a closed app. After an
 interruption it may take two minutes for an abandoned upload to become eligible.
 **Check and retry** checks the original path before writing and never overwrites a

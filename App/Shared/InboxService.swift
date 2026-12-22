@@ -149,6 +149,9 @@ actor InboxService {
     }
     uploads[id] = task
     defer { uploads[id] = nil }
+    // Leaving the foreground stops scheduling. Keep the current queued transfer
+    // registered until it finishes so a returning caller joins the same task.
+    guard trigger == .manual else { return await task.value }
     return await withTaskCancellationHandler {
       await task.value
     } onCancel: {
