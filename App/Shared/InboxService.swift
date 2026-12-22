@@ -139,11 +139,11 @@ actor InboxService {
     return await deliver(note.id)
   }
 
-  func deliver(_ id: UUID, scheduled: Bool = false) async -> SaveOutcome {
+  func deliver(_ id: UUID, trigger: CaptureQueue.Trigger = .manual) async -> SaveOutcome {
     guard let queue else { return .failed(.storage) }
     if let active = uploads[id] { return await active.value }
     let task = Task { [client, keychain] in
-      await queue.deliver(id, client: client, scheduled: scheduled) {
+      await queue.deliver(id, client: client, trigger: trigger) {
         try await keychain.read()
       }
     }
@@ -205,11 +205,11 @@ actor InboxService {
       switch item.state {
       case .saved, .conflicted, .failed: continue
       case .paused: if !onActivation { continue }
-      default: if !onActivation && !item.isDue(at: Date()) { continue }
+      default: if !item.isDue(at: Date()) { continue }
       }
       await report(.starting(item.id))
       guard !Task.isCancelled else { return }
-      _ = await deliver(item.id, scheduled: !onActivation)
+      _ = await deliver(item.id, trigger: onActivation ? .activation : .scheduled)
       do {
         if let latest = try queue?.entry(item.id) { await report(.finished(latest)) }
       } catch CocoaError.fileReadNoSuchFile {

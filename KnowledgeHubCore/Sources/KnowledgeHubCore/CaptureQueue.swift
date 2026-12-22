@@ -178,11 +178,16 @@ public struct CaptureQueue: Sendable {
     return (entries, unreadable)
   }
 
+  public enum Trigger: Sendable { case manual, scheduled, activation }
+
   /// A crashed owner leaves a recoverable record. The lease exceeds one 30s request.
-  func claim(_ id: UUID, now: Date, scheduled: Bool = false) throws -> QueueEntry? {
+  func claim(_ id: UUID, now: Date, trigger: Trigger = .manual) throws -> QueueEntry? {
     try locked {
       var entry = try read(id)
-      if scheduled && !entry.isDue(at: now) { return nil }
+      // A stale scheduler snapshot must not override a newer retry deadline.
+      if trigger != .manual && !(trigger == .activation && entry.state == .paused) {
+        guard entry.isDue(at: now) else { return nil }
+      }
       switch entry.state {
       case .saved, .conflicted: return nil
       case .uploading:
@@ -235,11 +240,11 @@ public struct CaptureQueue: Sendable {
   }
 
   public func deliver(
-    _ id: UUID, client: GitHubClient, scheduled: Bool = false,
+    _ id: UUID, client: GitHubClient, trigger: Trigger = .manual,
     credentials: @escaping @Sendable () async throws -> GitHubAccount?
   ) async -> SaveOutcome {
     do {
-      guard let entry = try claim(id, now: Date(), scheduled: scheduled) else {
+      guard let entry = try claim(id, now: Date(), trigger: trigger) else {
         return try result(id)
       }
       let outcome = await deliverClaim(entry, client: client, credentials: credentials)
@@ -291,8 +296,18 @@ public struct CaptureQueue: Sendable {
     guard let bytes = entry.bytes else { return .failed(.storage) }
     do {
       guard let account = try await credentials() else { return .failed(.unconfigured) }
-      let authorize: @Sendable () async throws -> Void = {
-        guard let latest = try await credentials() else { throw CaptureFailure.unconfigured }
+      let client = client.authorizingRequests {
+        let current: GitHubAccount?
+        do {
+          current = try await credentials()
+        } catch is CancellationError {
+          throw CancellationError()
+        } catch let reason as CaptureFailure {
+          throw reason
+        } catch {
+          throw CaptureFailure.keychain
+        }
+        guard let latest = current else { throw CaptureFailure.unconfigured }
         guard latest.repository == entry.repository else { throw CaptureFailure.destinationChanged }
         guard latest.token == account.token else { throw CaptureFailure.authentication }
         try renew(entry)
@@ -300,16 +315,15 @@ public struct CaptureQueue: Sendable {
       if let info = entry.attachment, let path = entry.attachmentPath {
         if let stop = try await client.ensureAttachment(
           info, path: path, repository: entry.repository,
-          account: account, local: payload(entry.id),
-          beforeWrite: authorize)
+          account: account, local: payload(entry.id))
         {
           return stop
         }
         try renew(entry, verified: true)
       }
-      return await client.save(
+      return try await client.saveNote(
         InboxNote(entry: entry, bytes: bytes), using: account,
-        recheck: entry.attempts > 1, beforeWrite: authorize)
+        recheck: entry.attempts > 1)
     } catch let write as GitHubClient.UnverifiedWrite {
       do { try renew(entry, uncertain: true) } catch { return .unconfirmed }
       return .failed(write.reason)

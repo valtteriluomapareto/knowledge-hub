@@ -86,12 +86,15 @@ means GitHub confirmed the write or the file matched byte for byte. If local sto
 fails, keep the editor open and try again. For text and links, **Copy Markdown** is available during save recovery only. It copies the visible body and comment, so copy the original URL separately if you edited it.
 
 Reopen Uplink while online and unlocked to resume. The app retries transient
-failures while active. Reconnecting alone doesn’t wake a closed app. After an
+failures while active. Reopening the app or closing Settings respects the next
+automatic retry time. Reconnecting alone doesn’t wake a closed app. After an
 interruption it may take two minutes for an abandoned upload to become eligible.
 **Check and retry** checks the original path before writing and never overwrites a
 different file. Switching repositories won’t redirect pending notes. Restore the
 original destination to resume them. Disconnecting removes the credential and
 keeps pending work. A request already in flight may still reach GitHub.
+Uplink checks the current destination and token before each follow-up request,
+including reads that confirm a previous upload.
 
 The app and extension share protected, backup-excluded App Group storage. Tokens
 stay in the device-only Keychain. Confirmed notes leave a local receipt containing

@@ -426,7 +426,9 @@ extension QueueTests {
     #expect(try Data(contentsOf: damaged) == Data("invalid".utf8))
   }
 
-  @Test func ownerReplacedDuringCredentialReadCannotDispatch() async throws {
+  @Test(arguments: [2, 3]) func ownerReplacedDuringCredentialReadCannotDispatch(read: Int)
+    async throws
+  {
     defer { try? FileManager.default.removeItem(at: directory) }
     let draft = try note()
     try queue.enqueue(draft)
@@ -440,13 +442,13 @@ extension QueueTests {
     }
     let reads = Reads()
     _ = await queue.deliver(draft.id, client: stub.client) {
-      if await reads.next() == 2 {
+      if await reads.next() == read {
         let winner = try #require(try queue.claim(draft.id, now: .distantFuture))
         #expect(try queue.finish(winner, outcome: .saved(commit: nil)))
       }
       return account
     }
-    #expect(await stub.requests.count == 1)
+    #expect(await stub.requests.count == read - 2)
     #expect(try queue.read(draft.id).state == .saved)
   }
 }
@@ -470,7 +472,9 @@ extension QueueTests {
     var entry = try queue.read(draft.id)
     entry.nextAttempt = .distantPast
     try queue.write(entry)
-    let resumed = await queue.deliver(draft.id, client: stub.client, scheduled: true) { account }
+    let resumed = await queue.deliver(draft.id, client: stub.client, trigger: .scheduled) {
+      account
+    }
     #expect(resumed == .saved(commit: sha))
   }
 }
@@ -513,5 +517,83 @@ extension InboxTests {
     #expect(throws: CaptureFailure.linkCredentials) {
       try InboxNote(capture: Capture(text: link), repository: repo)
     }
+  }
+}
+
+extension QueueTests {
+  @Test(
+    arguments: [1, 2, 3, 4],
+    [CaptureFailure.unconfigured, .authentication, .destinationChanged, .keychain])
+  func authorizationChangesBetweenRetryRequests(after: Int, failure: CaptureFailure) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let offline = Stub([(0, "")])
+    _ = await queue.deliver(draft.id, client: offline.client) { account }
+
+    // Metadata → missing note → fresh metadata → lost PUT reply → verification.
+    let stub = Stub([
+      (200, privateRepo), (404, ""), (200, privateRepo), (0, ""), (200, readback(draft)),
+    ])
+    _ = await queue.deliver(draft.id, client: stub.client) {
+      guard await stub.requests.count >= after else { return account }
+      switch failure {
+      case .keychain: throw CocoaError(.fileReadNoPermission)
+      case .authentication: return GitHubAccount(repository: repo, token: "replacement")
+      case .destinationChanged:
+        return GitHubAccount(
+          repository: Repository(id: 55, fullName: repo.fullName, branch: "other"),
+          token: account.token)
+      default: return nil
+      }
+    }
+    #expect(await stub.requests.count == after)
+    let entry = try queue.read(draft.id)
+    #expect(entry.state == .paused)
+    #expect(entry.reason == failure)
+    #expect(entry.uncertain == (after == 4))
+    #expect(entry.bytes == draft.bytes)
+    #expect(entry.path == draft.path)
+    let recovered = Stub([(200, privateRepo), (200, readback(draft))])
+    #expect(
+      await queue.deliver(draft.id, client: recovered.client) { account } == .saved(commit: nil))
+    #expect(await recovered.requests.map(\.httpMethod) == ["GET", "GET"])
+  }
+
+  @Test(arguments: [401, 403, 429], [false, true])
+  func noteVerificationKeepsReason(status: Int, afterWrite: Bool) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    if !afterWrite {
+      _ = await queue.deliver(draft.id, client: Stub([(429, "")]).client) { account }
+    }
+    let stub = Stub([(200, privateRepo)] + (afterWrite ? [(0, "")] : []) + [(status, "")])
+    _ = await queue.deliver(draft.id, client: stub.client) { account }
+    let entry = try queue.read(draft.id)
+    #expect(
+      entry.reason
+        == (status == 429 ? .rateLimited : status == 401 ? .authentication : .accessDenied))
+    #expect(entry.state == (status == 429 ? (afterWrite ? .unconfirmed : .queued) : .paused))
+    #expect(entry.uncertain == afterWrite)
+    #expect(entry.bytes == draft.bytes)
+    #expect((entry.nextAttempt != nil) == (status == 429))
+    #expect(
+      await stub.requests.map(\.httpMethod)
+        == (afterWrite ? ["GET", "PUT", "GET"] : ["GET", "GET"]))
+  }
+}
+
+extension QueueTests {
+  @Test func staleActivationCannotBypassNewDeadline() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let owner = try #require(try queue.claim(draft.id, now: Date()))
+    #expect(try queue.finish(owner, outcome: .failed(.rateLimited)))
+    let due = try #require(try queue.read(draft.id).nextAttempt)
+    #expect(try queue.claim(draft.id, now: due.addingTimeInterval(-1), trigger: .activation) == nil)
+    #expect(try queue.claim(draft.id, now: due, trigger: .activation) != nil)
+    #expect(try queue.claim(draft.id, now: due, trigger: .scheduled) == nil)
   }
 }
