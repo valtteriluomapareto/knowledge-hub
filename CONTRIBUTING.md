@@ -168,6 +168,9 @@ Keep build numbers independent. Rebuilding the same marketing version does
 not need a version bump. Full verification compares the Release app and
 extension against the project and checks that their build numbers match.
 
+See the [App Store guide](docs/app-store.md) for the manual validation
+workflow, listing files, screenshot refresh and private review setup.
+
 ## Internal TestFlight releases
 
 After push CI passes on `main`, open **Actions → Deploy to TestFlight → Run workflow**
