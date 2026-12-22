@@ -1,0 +1,151 @@
+---
+import Site from '../layouts/Site.astro';
+import Availability from '../components/Availability.astro';
+import { href } from '../site';
+const description =
+	'Save links, text and files from your iPhone as Markdown in your private GitHub repository.';
+const steps = [
+	[
+		'share',
+		'Share the page.',
+		'Tap Share in Safari and choose Uplink. The link is already in the editor.',
+	],
+	[
+		'comment',
+		'Add a thought.',
+		'Leave a comment about what caught your eye, or save the link on its own.',
+	],
+	[
+		'save',
+		'Save to GitHub.',
+		'Uplink saves your link and comment together as a Markdown note in the inbox folder.',
+	],
+];
+const questions = [
+	[
+		'What can I save?',
+		'Save links, selected text, notes or one file at a time. Add a comment to keep the context with the original.',
+	],
+	[
+		'Do I need a GitHub account?',
+		'Yes. Connect a dedicated private repository using an expiring fine-grained personal access token.',
+	],
+	[
+		'Can I save while offline?',
+		'Yes. Tap Save to GitHub and wait for Queued. Open Uplink while online and keep your iPhone unlocked to finish uploading.',
+	],
+	[
+		'Where are my files stored?',
+		'Markdown notes go in inbox/ on your default branch. Each attachment goes in inbox/assets/ with a link from its note.',
+	],
+	[
+		'Can I switch repositories?',
+		'Yes. In Settings, tap Change repository. Finish pending uploads first. Queued captures keep their original destination.',
+	],
+];
+---
+
+<Site title="Uplink – Knowledge Capture for iPhone" description={description}>
+	<section class="wrap hero">
+		<div>
+			<span class="kicker">Knowledge capture for iPhone</span>
+			<h1>From the share sheet<br /> to your second brain.</h1>
+			<p>{description}</p>
+			<div class="actions">
+				<Availability /><a href="#how">How it works ↓</a>
+			</div>
+		</div>
+		<img src={href('cartridge.svg')} alt="" width="570" height="570" />
+	</section>
+	<section id="how" class="wrap block">
+		<div class="index">01 / How it works<span class="cuts"></span></div>
+		<h2>Save a link without leaving Safari.</h2>
+		<a class="first" href={href('setup/')}>First time? Connect GitHub →</a>
+		<div class="walk">
+			<ol class="steps">
+				{
+					steps.map(([icon, title, text]) => (
+						<li>
+							<>
+								<img width="49" height="49" alt="" src={href(icon + '.svg')} />
+								<div>
+									<>
+										<h3>{title}</h3>
+										<p>{text}</p>
+									</>
+								</div>
+							</>
+						</li>
+					))
+				}
+			</ol>
+			<figure class="grid" aria-label="Example Uplink share sheet">
+				<div class="sheet">
+					<div class="row">
+						<img
+							alt="Uplink"
+							width="100"
+							height="20"
+							src={href('uplink.svg')}
+						/><span aria-hidden="true">×</span>
+					</div>
+					<strong>Save link</strong>
+					<div>
+						<small>Link or text</small><span>https://typejournal.example</span>
+					</div>
+					<div>
+						<small>Comment &nbsp; Optional</small>Try the spacing exercise on
+						the new wordmark.
+					</div>
+					<div class="destination">
+						alex / design-notes<small>main / inbox</small>
+					</div>
+					<div class="save">Save to GitHub</div>
+				</div>
+			</figure>
+		</div>
+	</section>
+	<section class="band block">
+		<div class="wrap">
+			<div class="index">02 / Setup guide<span class="cuts"></span></div>
+			<div class="walk">
+				<div class="copy">
+					<h2>Connect your repo.</h2>
+					<p>
+						Use a dedicated private GitHub repository with at least one commit.
+						Create an expiring token with Contents read and write access for
+						that repository, then connect it in Uplink.
+					</p>
+					<a class="button" href={href('setup/')}>Open setup guide →</a>
+				</div>
+				<figure class="note">
+					<div class="filename">design-notes / inbox / 94ac…7f.md</div>
+					<code>https://typejournal.example</code>
+					<p>Try the spacing exercise on the new wordmark.</p>
+					<figcaption class="row">
+						Markdown preview<span class="cuts"></span>
+					</figcaption>
+				</figure>
+			</div>
+		</div>
+	</section>
+	<section id="faq" class="wrap block">
+		<div class="index">03 / FAQ<span class="cuts"></span></div>
+		<div class="split">
+			<h2>Common questions.</h2>
+			<div class="questions">
+				{
+					questions.map(([q, a], i) => (
+						<details open={i === 0}>
+							<>
+								<summary>{q}</summary>
+								<p>{a}</p>
+							</>
+						</details>
+					))
+				}
+			</div>
+			<a href={href('support/')}>Contact support →</a>
+		</div>
+	</section>
+</Site>

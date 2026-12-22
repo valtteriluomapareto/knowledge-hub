@@ -1,0 +1,15 @@
+---
+interface Props {
+	label: string;
+	title: string;
+	id?: string;
+}
+const { label, title, id } = Astro.props;
+---
+
+<section class="band" id={id}>
+	<div class="wrap split">
+		<div><span class="kicker">{label}</span><h2>{title}</h2></div>
+		<div class="copy"><slot /></div>
+	</div>
+</section>

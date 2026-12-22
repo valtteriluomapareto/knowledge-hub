@@ -1,0 +1,90 @@
+---
+import Site from '../layouts/Site.astro';
+import Intro from '../components/Intro.astro';
+import { email } from '../site';
+const description =
+	'Uplink sends your captures directly to the private GitHub repository you choose. Your notes never pass through an Uplink server.';
+---
+
+<Site title="Privacy policy · Uplink" description={description} noindex>
+	<Intro title="Privacy policy" label="Uplink for iPhone" icon="lock"
+		>{description}</Intro
+	>
+	<div class="wrap split policy">
+		<aside>
+			<p class="draft">Draft / Pending review</p>
+			<p class="mono">Publisher and data controller</p>
+			<h2>Valtteri Luoma</h2>
+			<a href={'mailto:' + email}>{email} ↗</a>
+		</aside>
+		<article>
+			<section class="copy">
+				<h2>What you choose to save</h2><p>
+					Uplink processes the links, text, comments and files you enter or
+					share with the app. A note includes an identifier and a timestamp.
+					Editing the text alone keeps the original shared URL. Uplink flags
+					some private link details for review. You can remove those details or
+					keep the original, which may expose them in Git history. Check other
+					text and files yourself.
+				</p><p>
+					Files can contain metadata such as the location of a photo. Uplink
+					preserves the file it receives. Check what’s in it before sharing.
+				</p>
+			</section>
+			<section class="copy">
+				<h2>What stays on your iPhone</h2><p>
+					Uplink stores your GitHub token in the device-only Keychain. The app
+					and share extension use it to authenticate requests to GitHub when
+					your iPhone is unlocked.
+				</p><p>
+					Pending captures, files and their destinations stay in protected
+					storage excluded from backups. After GitHub confirms the save, Uplink
+					removes the local content and keeps a History receipt with the ID,
+					time and destination.
+				</p>
+			</section>
+			<section class="copy">
+				<h2>What GitHub receives</h2><p>
+					Uplink uses GitHub’s API to check your connection and save notes in
+					the inbox folder of your private repository. Anyone with repository
+					access can read your captures. An attachment uploads to inbox/assets
+					before its note in a separate commit. If the note fails, the file can
+					remain on GitHub.
+				</p><p>
+					GitHub processes these requests under its own privacy statement. The
+					app does not use advertising or third-party analytics SDKs.
+				</p>
+				<a
+					href="https://docs.github.com/en/site-policy/privacy-policies/github-general-privacy-statement"
+					>GitHub Privacy Statement ↗</a
+				>
+			</section>
+			<section class="copy">
+				<h2>Your controls</h2><p>
+					Clear completed history removes local receipts. Disconnect repository
+					removes the token from this iPhone. To revoke the token, delete it in
+					GitHub settings.
+				</p><p>
+					For eligible unsent captures, <strong>Discard from iPhone</strong> in History
+					removes the local note and attachment and stops retries.
+				</p><p>
+					Disconnecting leaves pending work on your device. A request already in
+					progress may still reach GitHub. Deleting the app can remove unsent
+					captures. Neither action removes files from GitHub. Manage saved
+					notes, attachments and commit history in your repository.
+				</p>
+			</section>
+			<section class="copy">
+				<h2>Support and privacy requests</h2><p>
+					If you email support, Valtteri Luoma receives your email address and
+					the message you send to answer your request. Leave out tokens, private
+					notes and attachments.
+				</p><p>
+					For questions about this policy or to request access, correction or
+					deletion of support correspondence, contact Valtteri Luoma.
+				</p>
+				<a href={'mailto:' + email}>{email} ↗</a>
+			</section>
+		</article>
+	</div>
+</Site>

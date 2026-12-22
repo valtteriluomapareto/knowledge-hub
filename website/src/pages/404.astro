@@ -1,0 +1,15 @@
+---
+import Site from '../layouts/Site.astro';
+import Intro from '../components/Intro.astro';
+import { href } from '../site';
+---
+
+<Site
+	title="Page not found · Uplink"
+	description="Return to the Uplink homepage."
+	noindex
+>
+	<Intro title="Page not found" label="404" icon="support"
+		>This link may have changed. <a href={href()}>Back to Uplink →</a></Intro
+	>
+</Site>
