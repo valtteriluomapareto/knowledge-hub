@@ -77,6 +77,7 @@ final class SaveSession {
     defer { checkingConflict = false }
     let wasUnconfirmed = state == .finished(.unconfirmed)
     lastError = nil
+    announcement = nil
     state = .saving
     let task = Task { [submit] in await submit(note, recheck) }
     active = task

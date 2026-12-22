@@ -199,3 +199,32 @@ extension SaveSessionTests {
     #expect(session.announcement == saved)
   }
 }
+
+extension SaveSessionTests {
+  @Test func pendingResultIsSupersededWhenRetryIsCancelled() async throws {
+    let session = SaveSession { _, retry in
+      if retry { withUnsafeCurrentTask { $0?.cancel() } }
+      return .queued
+    }
+    await session.save(Capture(text: "example"), to: repo)
+    #expect(session.announcement != nil)
+    await session.retry()
+    #expect(session.announcement == nil)
+  }
+}
+
+extension SaveSessionTests {
+  @Test func onlyTheLatestVisibleAttemptSpeaksOnce() async throws {
+    let session = SaveSession { _, _ in .queued }
+    await session.save(Capture(text: "example"), to: repo)
+    #expect(session.announcement?.take(ifVisible: false) == nil)
+    await session.retry()
+    let latest = try #require(session.announcement)
+    #expect(latest.take(ifVisible: false) == nil)
+    #expect(latest.take(ifVisible: true) == "Queued on this iPhone")
+    #expect(latest.take(ifVisible: false) == nil)
+    #expect(latest.take(ifVisible: true) == nil)
+    await session.retry()
+    #expect(session.announcement?.take(ifVisible: true) == "Queued on this iPhone")
+  }
+}
