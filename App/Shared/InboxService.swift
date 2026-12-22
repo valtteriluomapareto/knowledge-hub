@@ -159,6 +159,11 @@ actor InboxService {
     }
   }
 
+  func entry(_ id: UUID) throws -> QueueEntry {
+    guard let queue else { throw CaptureFailure.storage }
+    return try queue.entry(id)
+  }
+
   func entries() throws -> [QueueEntry] {
     guard let queue else { throw CaptureFailure.storage }
     return try queue.entries()
