@@ -4,6 +4,7 @@ import SwiftUI
 final class ShareViewController: UIViewController {
   private var loading: Task<Void, Never>?
   private var completed = false
+  private var editor: CaptureEditor?
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -11,7 +12,7 @@ final class ShareViewController: UIViewController {
     let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
     let providers = items.flatMap { $0.attachments ?? [] }
     let fallback = items.compactMap { $0.attributedContentText?.string }.first
-    let sheet = ShareSheet { [weak self] in self?.finish() }
+    let sheet = ShareSheet(close: { [weak self] in self?.finish() })
     let host = UIHostingController(rootView: sheet)
     host.view.backgroundColor = .clear
     addChild(host)
@@ -32,16 +33,34 @@ final class ShareViewController: UIViewController {
       }
       guard !Task.isCancelled, let self, !completed else { return }
       let editor = CaptureEditor(draft: draft)
+      self.editor = editor
       await editor.refresh()
       guard !Task.isCancelled, !completed else { return }
-      host?.rootView = ShareSheet(editor: editor, close: sheet.close)
+      host?.rootView = ShareSheet(editor: editor, close: sheet.close) { [weak self] protect in
+        self?.isModalInPresentation = protect
+      }
     }
+  }
+
+  override func viewDidDisappear(_ animated: Bool) {
+    super.viewDidDisappear(animated)
+    // The remote host can dismiss without setting isBeingDismissed.
+    // Presenting another controller or cancelling a swipe is not a dismissal.
+    guard !completed, presentedViewController == nil,
+      transitionCoordinator?.isCancelled != true, editor?.protectShareDraft != true
+    else { return }
+    endShare()
+  }
+
+  private func endShare() {
+    completed = true
+    loading?.cancel()
+    editor?.endShare()
   }
 
   private func finish() {
     guard !completed else { return }
-    completed = true
-    loading?.cancel()
+    endShare()
     extensionContext?.completeRequest(returningItems: nil)
   }
 }
@@ -50,6 +69,7 @@ private struct ShareSheet: View {
   var editor: CaptureEditor?
   var error: CaptureFailure?
   let close: () -> Void
+  var protectDismissal: (Bool) -> Void = { _ in }
 
   private var height: CGFloat {
     switch editor?.session.state {
@@ -64,6 +84,10 @@ private struct ShareSheet: View {
       Capsule().fill(Hub.divider).frame(width: 38, height: 5).padding(.top, 8)
       if let editor {
         CaptureView(editor: editor, close: close)
+          .interactiveDismissDisabled(editor.protectShareDraft)
+          .onChange(of: editor.protectShareDraft, initial: true) { _, protect in
+            protectDismissal(protect)
+          }
       } else {
         HStack {
           Brand()
