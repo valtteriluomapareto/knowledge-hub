@@ -17,11 +17,25 @@ public struct Capture: Sendable {
     self.attachment = attachment
   }
 
-  /// Trims the edges of each field and keeps internal Markdown whitespace intact.
+  /// Copy the visible text without adding the autolink syntax used for storage.
   public var markdown: String {
-    [text, comment]
-      .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
-      .filter { !$0.isEmpty }
-      .joined(separator: "\n\n")
+    markdownFields.joined(separator: "\n\n")
+  }
+
+  var markdownFields: [String] {
+    [text, comment].compactMap { field in
+      let value = field.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard !value.isEmpty else { return nil }
+      return Self.codeIndentation(in: field) + value
+    }
+  }
+
+  /// Four columns start a Markdown code block, even after leading blank lines.
+  static func codeIndentation(in field: String) -> String {
+    let leading = field.prefix(while: \.isWhitespace)
+    let start = leading.lastIndex(where: \.isNewline).map { leading.index(after: $0) }
+    let indent = leading[(start ?? leading.startIndex)...]
+    guard indent.hasPrefix("    ") || indent.prefix(4).contains("\t") else { return "" }
+    return String(indent)
   }
 }

@@ -17,7 +17,7 @@ struct LinkPrivacyTests {
       capture: clean, repository: Repository(id: 1, fullName: "example/notes", branch: "main"))
     let actual = String(decoding: note.bytes, as: UTF8.self)
     #expect(actual.contains("source_url: \"https://example.org/a?x=a%26b&x=+%2B#part\""))
-    #expect(actual.hasSuffix("\n\nhttps://example.org/b?y=1\n\nUnchanged + 📝\n"))
+    #expect(actual.hasSuffix("\n\n<https://example.org/b?y=1>\n\nUnchanged + 📝\n"))
   }
 
   @Test func editedSharedSourceDoesNotReturnInText() throws {

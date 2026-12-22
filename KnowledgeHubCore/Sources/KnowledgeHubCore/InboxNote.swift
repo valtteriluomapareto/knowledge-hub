@@ -92,7 +92,14 @@ public struct InboxNote: Sendable {
     if let info = attachment?.info {
       lines += ["[Open \(info.label)](\(info.relativePath(id)))", ""]
     }
-    if !capture.markdown.isEmpty { lines += [capture.markdown, ""] }
+    for field in capture.markdownFields {
+      // GFM can truncate trailing punctuation in bare links. Keep indented code literal.
+      if field.first?.isWhitespace == false, let url = try Capture.standaloneLink(field) {
+        lines += ["<\(url.absoluteString)>", ""]
+      } else {
+        lines += [field, ""]
+      }
+    }
     bytes = Data(lines.joined(separator: "\n").utf8)
     // Keep retry verification within GitHub's inline Contents API response limit.
     guard bytes.count <= 1_000_000 else { throw CaptureFailure.tooLarge }
