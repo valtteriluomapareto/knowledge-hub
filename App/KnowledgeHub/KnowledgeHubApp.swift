@@ -36,16 +36,16 @@ private struct MainCapture: View {
     .task(id: phase == .active && !showingSettings) {
       guard phase == .active && !showingSettings else { return }
       await editor.refresh()
-      var first = true
-      while !Task.isCancelled {
-        await InboxService.shared.resume(onActivation: first, keeping: editor.draft.attachment)
-        first = false
-        if let id = editor.session.note?.id,
-          let item = try? await InboxService.shared.entries().first(where: { $0.id == id })
-        {
-          editor.session.reconcile(item)
+      await withDiscardingTaskGroup { tasks in
+        var first = true
+        while !Task.isCancelled {
+          // A slow transfer must not block the next scheduling scan.
+          tasks.addTask { [first, editor] in
+            await editor.resumeUploads(onActivation: first)
+          }
+          first = false
+          do { try await Task.sleep(for: .seconds(5)) } catch { return }
         }
-        do { try await Task.sleep(for: .seconds(5)) } catch { return }
       }
     }
     .sheet(isPresented: $showingSettings) {

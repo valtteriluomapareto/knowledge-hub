@@ -174,6 +174,12 @@ and verify the body and comment have one blank line between them. Closing the
 extension should return to the host app. The automated bundle test checks
 registration and versions without driving the share sheet.
 
+Queue a large file from Share. In Uplink, verify that the upload count opens
+History during the transfer and disappears after confirmation. Mix waiting and
+paused captures and check the attention count takes priority. Test while typing
+at accessibility text sizes. Keep Save visible and check that changing counts
+preserves the caret. For a large in-app save, check the timing and resume advice.
+
 ## Pull Requests
 
 Follow this workflow for each agent-authored PR unless the user explicitly

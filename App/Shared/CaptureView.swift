@@ -50,7 +50,15 @@ struct CaptureView: View {
             } else {
               switch editor.session.state {
               case .ready, .saving:
-                compose(compact: compact)
+                if !sharing, !saving, let history, editor.uploads.title != nil {
+                  UploadStatusButton(summary: editor.uploads, openHistory: history)
+                    .padding(.bottom, editing == nil ? 22 : 16)
+                }
+                if !sharing, saving, let file = editor.draft.attachment, file.info.requiresApp {
+                  largeUpload(file)
+                } else {
+                  compose(compact: compact)
+                }
                 if inlineDestination {
                   VStack(spacing: 12) {
                     destination(compact: false)
@@ -207,6 +215,19 @@ struct CaptureView: View {
   private func finish() {
     cancel()
     if let close { close() } else { editor.startOver() }
+  }
+
+  private func largeUpload(_ file: StagedAttachment) -> some View {
+    VStack(alignment: .leading, spacing: 24) {
+      Text("Saving to GitHub").font(.largeTitle.bold()).accessibilityAddTraits(.isHeader)
+      AttachmentLabel(file: file).hubPanel()
+      VStack(alignment: .leading, spacing: 12) {
+        Label("Large file upload", systemImage: "square.and.arrow.up")
+          .font(.subheadline.weight(.semibold)).foregroundStyle(Hub.ink)
+        Text("This can take several minutes. Keep Uplink open and your iPhone unlocked.")
+        Text("If the upload stops, reopen Uplink to resume it.")
+      }.foregroundStyle(Hub.muted)
+    }
   }
 
   private func compose(compact: Bool) -> some View {
