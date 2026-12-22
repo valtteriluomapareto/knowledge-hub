@@ -62,7 +62,6 @@ struct SettingsView: View {
       }
     }
     .background(Hub.canvas.ignoresSafeArea())
-    .presentationDragIndicator(.visible)
     .onChange(of: scenePhase) { if scenePhase != .active { setup.revealed = false } }
     .disabled(setup.committing)
     .interactiveDismissDisabled(setup.committing)

@@ -59,7 +59,6 @@ struct HistoryView: View {
       }
     }
     .background(Hub.canvas.ignoresSafeArea())
-    .presentationDragIndicator(.visible)
     .confirmationDialog(
       "Clear completed history?", isPresented: $confirmClear, titleVisibility: .visible
     ) {
