@@ -89,8 +89,8 @@ final class CaptureEditor {
     session = SaveSession(service: service)
   }
 
-  /// A pending save always refers to its original destination, even after settings change.
-  var destination: Repository? { session.note?.repository ?? repository }
+  /// A pending save keeps its own destination, even after settings change.
+  var destination: Repository? { session.destination ?? repository }
 
   var canSave: Bool {
     session.state == .ready && picking == nil && repository != nil

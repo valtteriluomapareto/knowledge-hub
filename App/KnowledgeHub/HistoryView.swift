@@ -81,7 +81,9 @@ struct HistoryView: View {
     ) { item in
       Button("Keep capture", role: .cancel) {}
       Button(
-        item.attachment == nil ? "Discard capture" : "Discard capture and file", role: .destructive
+        item.isUnsent
+          ? item.attachment == nil ? "Discard capture" : "Discard capture and file"
+          : "Discard anyway", role: .destructive
       ) {
         Task {
           let result = await history.discard(item, session: session)
@@ -95,8 +97,11 @@ struct HistoryView: View {
       }
     } message: { item in
       let file = item.attachment.map { " and its \($0.label) attachment" } ?? ""
+      let destination = "\(item.repository.displayName) · \(item.repository.branch)"
       Text(
-        "This removes the unsent note\(file) for \(item.repository.displayName) · \(item.repository.branch) from this iPhone. Uplink won’t retry it. Files on GitHub will stay where they are."
+        item.isUnsent
+          ? "This removes the unsent note\(file) for \(destination) from this iPhone. Uplink won’t retry it. Files on GitHub will stay where they are."
+          : "Uplink couldn’t confirm that this note\(file) reached GitHub. This may be your only copy. Check \(item.path) in \(destination) first. Uplink won’t retry it. Files on GitHub will stay where they are."
       )
     }
     .alert("Couldn’t finish discarding", isPresented: $discardFailed) {
@@ -199,10 +204,9 @@ struct HistoryRow: View {
         Text("Save unconfirmed. Checking may upload a missing file.").font(
           .subheadline.weight(.medium))
       }
-      if !item.canDiscard, item.attachment != nil, item.state != .uploading && item.state != .saved
-      {
+      if !item.isUnsent, item.attachment != nil, item.state != .uploading && item.state != .saved {
         Text(
-          "The file may be on GitHub even if the note is missing. Keep the local copy until both are confirmed."
+          "The file may be on GitHub even if the note is missing."
         )
         .font(.subheadline).foregroundStyle(Hub.muted)
       }
@@ -218,7 +222,7 @@ struct HistoryRow: View {
           }.font(.subheadline.weight(.semibold)).frame(minHeight: 44)
         }.disabled(busy)
       }
-      if item.canDiscard {
+      if item.canDiscard(at: Date()) {
         Button("Discard from iPhone", role: .destructive, action: discard)
           .foregroundStyle(Hub.error).font(.subheadline.weight(.semibold))
           .frame(minHeight: 44).disabled(busy)

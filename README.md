@@ -35,7 +35,9 @@ Before saving a link with common token, signature or access-code parameters or
 a potentially private fragment, Uplink shows a preview with those details removed.
 Review the edited text and the original source. Remove the details, keep the
 original explicitly, or cancel to continue editing. Removing details may break a
-link. Saving the original can leave those details in Git history.
+link. Saving the original can leave those details in Git history. Readable section
+anchors such as `#browser_compatibility` pass without review. Long ones with
+acronyms, dots or several numbers may still ask.
 
 This check covers standalone links in the body and comment, the shared source
 and exact copies of that source in prose. Review other text and files yourself.
@@ -104,8 +106,15 @@ app in the background. Reopening Uplink or closing Settings respects the next
 automatic retry time. Reconnecting alone doesn’t wake a closed app. After an
 interruption it may take two minutes for an abandoned upload to become eligible.
 **Check and retry** checks the original path before writing and never overwrites a
-different file. Switching repositories won’t redirect pending notes. Restore the
-original destination to resume them. Disconnecting removes the credential and
+different file. Switching repositories won’t redirect pending notes. Reconnect the
+original repository to resume them.
+
+If you rename the repository or its default branch on GitHub, saves pause until you
+choose it again under **Settings → Change repository**. Pending notes then follow
+the same repository to its new name and branch. If an earlier attempt may have
+reached the old branch, Uplink checks there first to avoid a second copy.
+
+Disconnecting removes the credential and
 keeps pending work. A request already in flight may still reach GitHub.
 Uplink checks the current destination and token before each follow-up request,
 including reads that confirm a previous upload. If GitHub reports a rate limit,
@@ -122,16 +131,17 @@ token on GitHub separately. Pending notes and attachments stay in History.
 An upload in progress may finish. Reconnecting to the original repository
 can resume eligible uploads automatically.
 
-In History, **Discard from iPhone** stops retries and deletes one unsent note
+In History, **Discard from iPhone** stops retries and deletes one unsaved note
 and its local attachment after confirmation. It leaves files on GitHub alone.
-Uplink keeps active, conflicted, partially uploaded and uncertain captures for
-recovery. Older records without enough information to rule out an upload stay
-on the device too.
+If an upload was attempted, including one that was refused or found a conflict, the
+confirmation warns that this may be your only copy and shows the path to check first.
+Uplink never discards a capture on its own. Wait for an active upload or conflict
+check to finish before discarding.
 
 The recovery screen explains what blocked the upload and keeps its original
 repository and branch visible. If GitHub rejects the token, use **Settings →
 Update token** in Uplink and retry from History. A 404 can mean the token
-lacks repository access. Check the original destination and permissions.
+lacks repository access. Check the original repository and permissions.
 In the share sheet, **Done** closes a stored capture without discarding it.
 For a large shared file, open Uplink to finish the upload.
 

@@ -42,6 +42,8 @@ public struct GitHubClient: Sendable {
       case 404: .repositoryNotFound
       case 429: .rateLimited
       case 408, 500..<600: .unavailable
+      // GitHub answers a former repository name with a permanent redirect.
+      case 301: .destinationChanged
       case 300..<400: .unsafeDestination
       default: .rejected
       }
@@ -337,7 +339,7 @@ public struct GitHubClient: Sendable {
     }
   }
 
-  private enum Inspection { case matches, different, missing, unknown }
+  enum Inspection { case matches, different, missing, unknown }
   private struct StoredFile: Decodable {
     let path: String
     let type: String
@@ -345,7 +347,7 @@ public struct GitHubClient: Sendable {
     let content: String
   }
 
-  private func inspect(_ note: InboxNote, token: String) async throws -> Inspection {
+  func inspect(_ note: InboxNote, token: String) async throws -> Inspection {
     let repo = note.repository
     guard !Task.isCancelled,
       let query = try? request(

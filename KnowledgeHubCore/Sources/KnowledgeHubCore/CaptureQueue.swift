@@ -7,7 +7,7 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
   }
   public let id: UUID
   public let created: Date
-  public let repository: Repository
+  public internal(set) var repository: Repository
   public var path: String { "inbox/\(id.uuidString.lowercased()).md" }
   public internal(set) var state: State = .queued
   public internal(set) var reason: CaptureFailure?
@@ -21,11 +21,21 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
   var remotePossible: Bool?
   var owner: UUID?
 
-  public var canDiscard: Bool {
+  /// Proof that no request could have stored this capture on GitHub.
+  public var isUnsent: Bool {
     guard [.queued, .paused, .failed].contains(state), owner == nil,
       !uncertain, attachmentVerified != true
     else { return false }
     return remotePossible == false || (remotePossible == nil && attempts == 0)
+  }
+
+  /// An interrupted upload is reclaimed automatically. An interrupted conflict check is not.
+  public func canDiscard(at date: Date) -> Bool {
+    switch state {
+    case .saved, .uploading: false
+    case .conflicted: !isCheckingConflict(at: date)
+    case .queued, .unconfirmed, .paused, .failed: true
+    }
   }
 
   var attempts = 0
@@ -220,7 +230,7 @@ public struct CaptureQueue: Sendable {
       default: break
       }
       // Preserve proof of no earlier attempt when upgrading a pristine legacy record.
-      if entry.remotePossible == nil && entry.canDiscard { entry.remotePossible = false }
+      if entry.remotePossible == nil && entry.isUnsent { entry.remotePossible = false }
       entry.owner = UUID()
       entry.attempts += 1
       // Retain manual-only eligibility on disk even if the owner dies.
@@ -234,7 +244,7 @@ public struct CaptureQueue: Sendable {
 
   func renew(
     _ claim: QueueEntry, now: Date = Date(), verified: Bool? = nil, uncertain: Bool = false,
-    writing: Bool = false
+    writing: Bool = false, repository: Repository? = nil
   ) throws {
     do {
       try locked {
@@ -247,6 +257,7 @@ public struct CaptureQueue: Sendable {
         if writing || verified == true { current.remotePossible = true }
         if let verified { current.attachmentVerified = verified }
         if uncertain { current.uncertain = true }
+        if let repository { current.repository = repository }
         current.nextAttempt = now.addingTimeInterval(120)
         try write(current)
       }
@@ -321,12 +332,15 @@ public struct CaptureQueue: Sendable {
   }
 
   private func upload(
-    _ entry: QueueEntry, client: GitHubClient,
+    _ claim: QueueEntry, client: GitHubClient,
     credentials: @escaping @Sendable () async throws -> GitHubAccount?
   ) async -> SaveOutcome {
-    guard let bytes = entry.bytes else { return .failed(.storage) }
+    guard let bytes = claim.bytes else { return .failed(.storage) }
     do {
       guard let account = try await credentials() else { return .failed(.unconfigured) }
+      // Reconnecting confirms the current name and branch of the same repository.
+      let sameRepository = account.repository.id == claim.repository.id
+      let destination = sameRepository ? account.repository : claim.repository
       let client = client.authorizingRequests { writing in
         let current: GitHubAccount?
         do {
@@ -339,10 +353,20 @@ public struct CaptureQueue: Sendable {
           throw CaptureFailure.keychain
         }
         guard let latest = current else { throw CaptureFailure.unconfigured }
-        guard latest.repository == entry.repository else { throw CaptureFailure.destinationChanged }
+        guard latest.repository == destination else { throw CaptureFailure.destinationChanged }
         guard latest.token == account.token else { throw CaptureFailure.authentication }
-        try renew(entry, writing: writing)
+        try renew(claim, writing: writing)
       }
+      if destination != claim.repository {
+        if let stop = try await checkOriginalBranch(
+          claim, bytes: bytes, client: client, account: account)
+        {
+          return stop
+        }
+        try renew(claim, repository: destination)
+      }
+      var entry = claim
+      entry.repository = destination
       let note = InboxNote(entry: entry, bytes: bytes)
       let recheck = entry.state == .conflicted || entry.attempts > 1
       if let info = entry.attachment, let path = entry.attachmentPath {
@@ -356,12 +380,35 @@ public struct CaptureQueue: Sendable {
       }
       return try await client.saveNote(note, using: account, recheck: recheck)
     } catch let write as GitHubClient.UnverifiedWrite {
-      do { try renew(entry, uncertain: true) } catch { return .unconfirmed }
+      do { try renew(claim, uncertain: true) } catch { return .unconfirmed }
       return .failed(write.reason)
     } catch let error as CaptureFailure { return .failed(error) } catch is CancellationError {
       return .unconfirmed
     } catch { return .failed(.keychain) }
 
+  }
+
+  /// The original branch may still exist after the default changes. Look for an earlier write
+  /// there before creating the note on the new branch.
+  private func checkOriginalBranch(
+    _ claim: QueueEntry, bytes: Data, client: GitHubClient, account: GitHubAccount
+  ) async throws -> SaveOutcome? {
+    let current = account.repository
+    guard current.branch != claim.repository.branch, claim.remotePossible != false else {
+      return nil
+    }
+    var previous = claim
+    previous.repository = Repository(
+      id: current.id, fullName: current.fullName, branch: claim.repository.branch)
+    let found = try await client.inspect(
+      InboxNote(entry: previous, bytes: bytes), token: account.token)
+    try Task.checkCancellation()
+    switch found {
+    case .matches: return .saved(commit: nil)
+    case .different: return .conflict
+    case .unknown: return .failed(.unavailable)
+    case .missing: return nil
+    }
   }
 }
 
@@ -372,7 +419,8 @@ extension CaptureQueue {
   public func discard(_ selected: QueueEntry) throws -> DiscardResult {
     try locked {
       let current = try read(selected.id)
-      guard selected.canDiscard, current.canDiscard, current.created == selected.created,
+      guard current.canDiscard(at: Date()), current.isUnsent || !selected.isUnsent,
+        current.created == selected.created,
         current.repository == selected.repository, current.bytes != nil
       else { return .blocked }
       // A discarded record cannot be claimed. A crash here leaves at most an orphan

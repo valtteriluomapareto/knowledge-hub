@@ -172,7 +172,7 @@ struct SettingsView: View {
       VStack(alignment: .leading, spacing: 8) {
         Text(verbatim: summary).font(.subheadline.weight(.semibold))
         Text(
-          "Switching affects future captures only. Pending captures keep their original destinations."
+          "Switching to a different repository affects future captures only. Pending captures stay with their original repository."
         )
         .font(.subheadline).foregroundStyle(Hub.muted)
       }.hubPanel()
