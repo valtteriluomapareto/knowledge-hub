@@ -308,6 +308,9 @@ Mac off, share a public URL and selected text separately, add comments and verif
 file per capture under `inbox/`. Check the original URL after editing the body, compare
 the bytes, try an offline save, and verify that disconnecting in the app removes
 extension access. The hosted Keychain test runs in the app process only.
+Share generated text and links just below, at and above 1,000,000 UTF-8 bytes.
+Include multibyte characters and a large fallback title. Check extension memory
+on the phone. Oversized input must show an error without queuing a partial note.
 In both hosts use synthetic links only. Check a URL with an embedded username,
 a signed query, an ordinary fragment and an edited source. Cancel the review,
 then choose removal. Verify the preview, recovery copy, source metadata, Markdown

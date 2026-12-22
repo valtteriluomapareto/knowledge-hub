@@ -11,7 +11,6 @@ final class ShareViewController: UIViewController {
     view.backgroundColor = .clear
     let items = extensionContext?.inputItems as? [NSExtensionItem] ?? []
     let providers = items.flatMap { $0.attachments ?? [] }
-    let fallback = items.compactMap { $0.attributedContentText?.string }.first
     let sheet = ShareSheet(close: { [weak self] in self?.finish() })
     let host = UIHostingController(rootView: sheet)
     host.view.backgroundColor = .clear
@@ -24,7 +23,8 @@ final class ShareViewController: UIViewController {
     loading = Task { [weak self, weak host] in
       let draft: Capture
       do {
-        draft = try await ShareInput.capture(providers, fallback: fallback)
+        draft = try await ShareInput.capture(
+          providers, fallback: items.lazy.compactMap { $0.attributedContentText?.string }.first)
       } catch {
         guard !Task.isCancelled, self?.completed == false else { return }
         host?.rootView = ShareSheet(
