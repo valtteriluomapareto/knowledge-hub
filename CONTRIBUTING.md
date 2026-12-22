@@ -156,6 +156,18 @@ size, then inspect every full image for accurate copy, legibility, privacy
 and device frame alignment. Check [Apple’s screenshot specifications](https://developer.apple.com/help/app-store-connect/reference/app-information/screenshot-specifications/)
 before distribution. These commands do not call App Store Connect.
 
+## Release versions
+
+The shared Xcode project setting `MARKETING_VERSION` supplies the app and
+extension version. Run `python3 scripts/version.py` to print it. For a deliberate
+release bump use `python3 scripts/version.py --bump patch`, substituting
+`minor`, `major` or a higher explicit version such as `1.1.0` as appropriate.
+Review the project diff and commit the change before requesting a build.
+
+Keep build numbers independent. Rebuilding the same marketing version does
+not need a version bump. Full verification compares the Release app and
+extension against the project and checks that their build numbers match.
+
 ## Internal TestFlight releases
 
 After push CI passes on `main`, open **Actions → Deploy to TestFlight → Run workflow**

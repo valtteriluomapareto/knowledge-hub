@@ -40,6 +40,7 @@ xcodebuild "${project[@]}" -configuration Release -destination 'generic/platform
 app=build/DerivedData/Build/Products/Release-iphoneos/KnowledgeHub.app
 test -s "$app/PlugIns/KnowledgeHubShare.appex/KnowledgeHubShare"
 test -s "$app/Assets.car"
+python3 scripts/version.py --check-app "$app"
 if ! encryption=$(plutil -extract ITSAppUsesNonExemptEncryption raw -expect bool -o - "$app/Info.plist") ||
   [[ "$encryption" != false ]]; then
   echo "Expected Boolean false for ITSAppUsesNonExemptEncryption in the Release app." >&2
