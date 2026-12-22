@@ -97,7 +97,10 @@ struct CaptureView: View {
       Hub.canvas.ignoresSafeArea()
     }
     .onChange(of: editor.draft.markdown) { copied = false }
-    .announceResult(editor.session.announcement, active: phase == .active && !confirmLeave)
+    // The scene phase stays in the background while the share extension is on screen.
+    .announceResult(
+      editor.session.announcement, active: (sharing || phase == .active) && !confirmLeave
+    )
     .onDisappear { cancel() }
     .alert(sharing ? "Close this capture?" : "Start a new capture?", isPresented: $confirmLeave) {
       Button("Cancel", role: .cancel) {}
