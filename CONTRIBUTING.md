@@ -312,6 +312,10 @@ In both hosts use synthetic links only. Check a URL with an embedded username,
 a signed query, an ordinary fragment and an edited source. Cancel the review,
 then choose removal. Verify the preview, recovery copy, source metadata, Markdown
 and offline retry all use the chosen version. Repeat with explicit original save.
+In light and dark appearance, open Uplink through the system share sheet from
+Photos, Files and a browser. Check loading, errors, composing with the keyboard
+open and the final receipt. Expect a single sheet with no extra dimmed area
+or decorative grabber. Also check History and Settings on the phone.
 From Photos and Files, swipe down before editing, after adding and reverting
 a comment, during a save and after completion. Repeat with the keyboard up and
 down. Confirm edits and active saves block the swipe, Close still asks before

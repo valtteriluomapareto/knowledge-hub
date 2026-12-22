@@ -66,22 +66,14 @@ final class ShareViewController: UIViewController {
 }
 
 private struct ShareSheet: View {
+  @AccessibilityFocusState private var focusError: Bool
   var editor: CaptureEditor?
   var error: CaptureFailure?
   let close: () -> Void
   var protectDismissal: (Bool) -> Void = { _ in }
 
-  private var height: CGFloat {
-    switch editor?.session.state {
-    case nil: error == nil ? 180 : 376
-    case .finished(.saved): 420
-    default: 654
-    }
-  }
-
   var body: some View {
     VStack(spacing: 0) {
-      Capsule().fill(Hub.divider).frame(width: 38, height: 5).padding(.top, 8)
       if let editor {
         CaptureView(editor: editor, close: close)
           .interactiveDismissDisabled(editor.protectShareDraft)
@@ -104,23 +96,19 @@ private struct ShareSheet: View {
                 ? "The share sheet accepts up to 10 MB. For files up to 40 MB, enable Allow large attachments in Uplink Settings and use the paperclip in the app."
                 : error.message
             ).font(.subheadline).foregroundStyle(Hub.muted)
+              .accessibilityFocused($focusError)
+              .onAppear { focusError = true }
             Spacer(minLength: 24)
             MainAction(title: "Done", action: close)
           }
         } else {
-          ProgressView().frame(maxHeight: .infinity)
+          ProgressView().accessibilityLabel("Loading shared item").frame(maxHeight: .infinity)
         }
       }
     }
     .foregroundStyle(Hub.ink)
     .buttonStyle(.plain)
-    .frame(maxWidth: .infinity, maxHeight: height)
-    .clipShape(UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30))
-    .background {
-      UnevenRoundedRectangle(topLeadingRadius: 30, topTrailingRadius: 30)
-        .fill(Hub.canvas).ignoresSafeArea(edges: .bottom)
-    }
-    .frame(maxHeight: .infinity, alignment: .bottom)
-    .background(Color.black.opacity(0.18).ignoresSafeArea())
+    .frame(maxWidth: .infinity, maxHeight: .infinity)
+    .background(Hub.canvas.ignoresSafeArea())
   }
 }
