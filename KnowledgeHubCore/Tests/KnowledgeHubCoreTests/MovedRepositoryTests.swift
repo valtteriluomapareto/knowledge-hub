@@ -11,6 +11,7 @@ private actor MovedServer {
   var writes: [String] = []
   var loseNoteReply = false
   var outage = false
+  var accessible = true
 
   func rename(to repository: Repository, keepingBranch: Bool = false) {
     live = repository
@@ -19,12 +20,14 @@ private actor MovedServer {
   }
   func loseNextNote() { loseNoteReply = true }
   func setOutage(_ value: Bool) { outage = value }
-  func replace(_ path: String, on branch: String, with data: Data) {
+  func setAccess(_ value: Bool) { accessible = value }
+  func replace(_ path: String, on branch: String, with data: Data?) {
     branches[branch]?[path] = data
   }
 
   func respond(_ request: URLRequest) throws -> GitHubClient.Response {
     let url = try #require(request.url)
+    guard accessible else { return .init(status: 404, data: Data()) }
     let root = "/repos/" + live.fullName
     guard url.path == root || url.path.hasPrefix(root + "/") else {
       return .init(status: 301, data: Data())
@@ -43,7 +46,7 @@ private actor MovedServer {
       guard branches[branch]?[path] == nil else { return .init(status: 422, data: Data()) }
       branches[branch]?[path] = Data(base64Encoded: try #require(fields["content"]))
       writes.append(branch + ":" + path)
-      if loseNoteReply {
+      if loseNoteReply, path.hasSuffix(".md") {
         loseNoteReply = false
         outage = true
         throw URLError(.timedOut)
@@ -119,6 +122,7 @@ struct MovedRepositoryTests {
     await server.loseNextNote()
     #expect(await deliver(note, as: original) == .unconfirmed)
     let moved = Repository(id: 12, fullName: "robin/uplink-notes", branch: "trunk")
+    let previous = Repository(id: 12, fullName: moved.fullName, branch: "main")
     await server.rename(to: moved, keepingBranch: state != .renamed)
     if state == .different {
       await server.replace(note.path, on: "main", with: Data("other".utf8))
@@ -131,10 +135,10 @@ struct MovedRepositoryTests {
     switch state {
     case .matching:
       #expect(outcome == .saved(commit: nil))
-      #expect(entry.repository == original)
+      #expect(entry.repository == previous)
     case .different:
       #expect(outcome == .conflict)
-      #expect(entry.repository == original)
+      #expect(entry.repository == previous)
     case .renamed:
       #expect(outcome == .saved(commit: nil))
       #expect(entry.repository == moved)
@@ -142,7 +146,62 @@ struct MovedRepositoryTests {
       #expect(outcome == .unconfirmed)
       #expect(entry.reason == .unavailable)
       #expect(entry.uncertain)
-      #expect(entry.repository == original)
+      #expect(entry.repository == previous)
     }
+  }
+
+  enum OldFile: CaseIterable { case intact, replaced, removed }
+
+  @Test(arguments: OldFile.allCases)
+  func originalBranchMustStillHoldTheAttachment(state: OldFile) async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let note = try enqueue(attachment: true)
+    let attachment = "inbox/assets/\(note.id.uuidString.lowercased()).csv"
+    await server.loseNextNote()
+    #expect(await deliver(note, as: original) == .unconfirmed)
+    let moved = Repository(id: 12, fullName: original.fullName, branch: "trunk")
+    await server.rename(to: moved, keepingBranch: true)
+    await server.setOutage(false)
+    if state != .intact {
+      await server.replace(attachment, on: "main", with: state == .removed ? nil : Data("x".utf8))
+    }
+    let outcome = await deliver(note, as: moved)
+    #expect(outcome == (state == .intact ? .saved(commit: nil) : .conflict))
+    #expect(
+      FileManager.default.fileExists(atPath: queue.payload(note.id).path) == (state != .intact))
+    #expect(await server.writes == [attachment, note.path].map { "main:" + $0 })
+  }
+
+  @Test func olderAttemptedRecordChecksItsOriginalBranch() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let note = try enqueue()
+    var legacy = try queue.read(note.id)
+    legacy.remotePossible = nil
+    legacy.attempts = 1
+    try queue.write(legacy)
+    await server.replace(note.path, on: "main", with: note.bytes)
+    let moved = Repository(id: 12, fullName: original.fullName, branch: "trunk")
+    await server.rename(to: moved, keepingBranch: true)
+    #expect(await deliver(note, as: moved) == .saved(commit: nil))
+    #expect(await server.writes.isEmpty)
+    #expect(try queue.entry(note.id).repository == original)
+  }
+
+  @Test func lostAccessIsNotProofThatTheNoteIsMissing() async throws {
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let note = try enqueue()
+    await server.loseNextNote()
+    #expect(await deliver(note, as: original) == .unconfirmed)
+    let moved = Repository(id: 12, fullName: original.fullName, branch: "trunk")
+    await server.rename(to: moved, keepingBranch: true)
+    await server.setOutage(false)
+    await server.setAccess(false)
+    #expect(await deliver(note, as: moved) == .unconfirmed)
+    let entry = try queue.entry(note.id)
+    #expect(entry.reason == .repositoryNotFound)
+    #expect(entry.repository == original)
+    await server.setAccess(true)
+    #expect(await deliver(note, as: moved) == .saved(commit: nil))
+    #expect(await server.writes == ["main:" + note.path])
   }
 }

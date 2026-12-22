@@ -389,7 +389,8 @@ public struct CaptureQueue: Sendable {
   }
 
   /// The original branch may still exist after the default changes. Look for an earlier write
-  /// there before creating the note on the new branch.
+  /// there before creating the note on the new branch. Losing access also returns 404, so
+  /// confirm the repository first.
   private func checkOriginalBranch(
     _ claim: QueueEntry, bytes: Data, client: GitHubClient, account: GitHubAccount
   ) async throws -> SaveOutcome? {
@@ -400,11 +401,24 @@ public struct CaptureQueue: Sendable {
     var previous = claim
     previous.repository = Repository(
       id: current.id, fullName: current.fullName, branch: claim.repository.branch)
+    _ = try await client.connect(repository: current, token: account.token)
+    try renew(claim, repository: previous.repository)
     let found = try await client.inspect(
       InboxNote(entry: previous, bytes: bytes), token: account.token)
     try Task.checkCancellation()
     switch found {
-    case .matches: return .saved(commit: nil)
+    case .matches:
+      guard let info = claim.attachment, let path = claim.attachmentPath else {
+        return .saved(commit: nil)
+      }
+      // Saving deletes the local file. A note alone does not prove its attachment survived.
+      switch try await client.inspectAttachment(
+        info, path: path, repository: previous.repository, token: account.token)
+      {
+      case .matches: return .saved(commit: nil)
+      case .different, .missing: return .conflict
+      case .unknown: return .failed(.unavailable)
+      }
     case .different: return .conflict
     case .unknown: return .failed(.unavailable)
     case .missing: return nil

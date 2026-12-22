@@ -37,7 +37,7 @@ Review the edited text and the original source. Remove the details, keep the
 original explicitly, or cancel to continue editing. Removing details may break a
 link. Saving the original can leave those details in Git history. Readable section
 anchors such as `#browser_compatibility` pass without review. Long ones with
-acronyms, dots or several numbers may still ask.
+acronyms, dots, long words or several numbers may still ask.
 
 This check covers standalone links in the body and comment, the shared source
 and exact copies of that source in prose. Review other text and files yourself.

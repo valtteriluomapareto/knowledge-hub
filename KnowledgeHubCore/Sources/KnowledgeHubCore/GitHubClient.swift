@@ -371,6 +371,25 @@ public struct GitHubClient: Sendable {
 extension GitHubClient {
   struct UnverifiedWrite: Error { let reason: CaptureFailure }
 
+  func inspectAttachment(
+    _ info: AttachmentInfo, path: String, repository: Repository, token: String
+  ) async throws -> Inspection {
+    var query = try request(
+      for: repository.fullName, token: token, path: "/contents/" + path, branch: repository.branch)
+    query.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
+    try Task.checkCancellation()
+    guard let response = try await send(query, transfer: .verify(info)) else { return .unknown }
+    try Task.checkCancellation()
+    switch response.status {
+    case 200:
+      guard let verified = response.verified else { return .unknown }
+      return verified ? .matches : .different
+    case 404: return .missing
+    case 401, 403, 429, 300..<400: throw response.failure
+    default: return .unknown
+    }
+  }
+
   /// Only a matching raw read permits the note to be published, including after a 201.
   func ensureAttachment(
     _ info: AttachmentInfo, path: String, repository: Repository,
@@ -379,25 +398,7 @@ extension GitHubClient {
     guard repository == account.repository else { throw CaptureFailure.destinationChanged }
     let token = account.token
     _ = try await connect(repository: repository, token: token)
-    var query = try request(
-      for: repository.fullName, token: token, path: "/contents/" + path, branch: repository.branch)
-    query.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
-
-    func inspectFile() async throws -> Inspection {
-      try Task.checkCancellation()
-      guard let response = try await send(query, transfer: .verify(info)) else { return .unknown }
-      try Task.checkCancellation()
-      switch response.status {
-      case 200:
-        guard let verified = response.verified else { return .unknown }
-        return verified ? .matches : .different
-      case 404: return .missing
-      case 401, 403, 429, 300..<400: throw response.failure
-      default: return .unknown
-      }
-    }
-
-    switch try await inspectFile() {
+    switch try await inspectAttachment(info, path: path, repository: repository, token: token) {
     case .matches: return nil
     case .different: return .conflict
     case .unknown: return .unconfirmed
@@ -433,7 +434,8 @@ extension GitHubClient {
     }
     let verification: Inspection
     do {
-      verification = try await inspectFile()
+      verification = try await inspectAttachment(
+        info, path: path, repository: repository, token: token)
     } catch let error as CaptureFailure {
       throw UnverifiedWrite(reason: error)
     }

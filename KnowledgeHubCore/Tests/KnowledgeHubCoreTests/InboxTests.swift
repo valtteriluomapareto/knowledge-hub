@@ -802,6 +802,18 @@ extension QueueTests {
     #expect(try queue.entries().isEmpty)
   }
 
+  @Test func activeUploadBlocksAWarnedDiscard() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let first = try #require(try queue.claim(draft.id, now: Date()))
+    #expect(try queue.finish(first, outcome: .unconfirmed))
+    let selected = try queue.entry(draft.id)
+    _ = try #require(try queue.claim(draft.id, now: Date()))
+    #expect(try queue.discard(selected) == .blocked)
+    #expect(try queue.read(draft.id).bytes == draft.bytes)
+  }
+
   @Test func onlyALiveConflictCheckBlocksDiscard() async throws {
     defer { try? FileManager.default.removeItem(at: directory) }
     let draft = try note()
