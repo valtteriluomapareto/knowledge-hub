@@ -174,6 +174,12 @@ and verify the body and comment have one blank line between them. Closing the
 extension should return to the host app. The automated bundle test checks
 registration and versions without driving the share sheet.
 
+Check a standalone web URL ending in an underscore or unmatched closing parenthesis
+in both GitHub and a stock Obsidian vault. Compare its full link target with the
+saved URL, including query and fragment. Repeat with an edited body and confirm
+the original source remains in the YAML. Check that a two-line code sample
+indented with a tab or four spaces renders as code in the body and comment.
+
 ## Pull Requests
 
 Follow this workflow for each agent-authored PR unless the user explicitly

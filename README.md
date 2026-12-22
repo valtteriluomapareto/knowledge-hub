@@ -36,6 +36,14 @@ This check covers standalone links in the body and comment, the shared source
 and exact copies of that source in prose. Review other text and files yourself.
 Offline retries use the version you chose.
 
+## Markdown notes
+
+When a web link fills the body or comment, Uplink adds Markdown angle brackets
+in the saved note to keep trailing characters such as `_` and `)` in the link.
+Recovery copy keeps the visible link without those extra brackets. Start a field
+with four spaces or a tab to preserve an indented code block, including URLs
+inside it.
+
 ## Photos and documents
 
 Select **Choose from Photos** or **Choose from Files** from the paperclip menu,
