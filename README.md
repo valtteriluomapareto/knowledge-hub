@@ -69,7 +69,10 @@ Markdown keeps trailing characters like `_` and `)` in the link. To preserve
 an indented code block, including URLs, start the field with four spaces or a tab.
 
 The editor shows the original filename, but Uplink leaves it out of queue
-records and repository paths. Missing or unusual extensions become `.bin`.
+records and repository paths. For files labeled JPEG, PNG or HEIC, Uplink uses
+the image format it recognizes for the link extension. Unrecognized images are
+saved as ordinary files and may not open in an image viewer. Missing or unusual
+file extensions become `.bin`.
 Some formats download when you follow the link.
 
 </details>

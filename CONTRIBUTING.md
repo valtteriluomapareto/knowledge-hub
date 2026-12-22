@@ -384,7 +384,11 @@ the app. During a slow queued upload, open Settings and return. Repeat with
 Control Center and brief backgrounding. Check for one attachment upload, one
 note and a saved receipt. Also check recovery after iOS suspends the app.
 Interrupt a large upload on a slow connection and retry on Wi-Fi.
-Try a malformed PNG, an empty file, a folder, multiple items and full storage.
+From Files and the share sheet, try JPEG renamed to .png, PNG renamed to .jpg
+and HEIC renamed to .jpg. Verify the links use .jpg, .png and .heic respectively
+and the bytes are unchanged. A nonempty .png containing unrecognized data
+should save as an ordinary file. Uplink does not check for image corruption.
+Confirm errors for an empty file, a folder, multiple items and full storage.
 Attach a CSV with a BOM, quotes and CRLF, a ZIP, a .txt file and an extensionless
 file through Files and the share sheet. Verify exact bytes after offline recovery,
 a safe ID-based link and no original filename. Confirm selected text remains a

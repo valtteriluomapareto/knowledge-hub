@@ -64,21 +64,25 @@ extension CaptureInputTests {
     }
   }
 
-  @Test func fileRepresentationSurvivesProviderAndCanSaveWithoutBody() async throws {
+  @Test(arguments: [UTType.png, UTType.jpeg])
+  func pngSurvivesProviderAndCanSaveWithoutBody(declared: UTType) async throws {
     let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
     defer { try? FileManager.default.removeItem(at: folder) }
     try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
     let queue = CaptureQueue(directory: folder)
-    let url = folder.appending(path: "image.png")
+    let url = folder.appending(path: "image." + (declared == .jpeg ? "jpg" : "png"))
     let bytes = try #require(
       Data(
         base64Encoded:
           "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII="
       ))
     try bytes.write(to: url)
+    let picker = try await AttachmentPicker.stage(url, queue: queue)
+    #expect(picker.info.kind == .png)
+    #expect(try Data(contentsOf: picker.url) == bytes)
     let input = NSItemProvider()
     input.registerFileRepresentation(
-      forTypeIdentifier: "public.png", fileOptions: [], visibility: .all
+      forTypeIdentifier: declared.identifier, fileOptions: [], visibility: .all
     ) { done in
       done(url, false, nil)
       return nil
@@ -100,6 +104,7 @@ extension CaptureInputTests {
     editor.startOver()
     #expect(editor.uploads.title == "1 capture waiting")
     let entry = try #require(try queue.entries().first)
+    #expect(entry.attachmentPath?.hasSuffix(".png") == true)
     #expect(try Data(contentsOf: queue.payload(entry.id)) == bytes)
     try await store.remove()
   }
