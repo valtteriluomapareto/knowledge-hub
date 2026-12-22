@@ -20,13 +20,18 @@ repository. Open Uplink on your iPhone or start a capture from the share sheet.
 5. From another app tap **Share**, then **Uplink** (look under **More**
    if needed). The GitHub note retains the original shared URL even if you
    edit the body. If prompted to connect first, finish setup in Uplink
-   and share the item again.
+   and share the item again. Uplink checks for a destination before importing a
+   shared file. If the Keychain is locked, unlock your iPhone and tap **Try again**.
 
 <img src="docs/images/new-capture.png" width="270" alt="New capture with link or text, optional comment and a private destination">
 
 In the share sheet, swipe down to dismiss an unchanged capture. Once you
 edit or start saving, use Close and confirm before leaving. Closing a queued
 capture keeps its note and attachment available for upload.
+
+Shared text and links over 1,000,000 UTF-8 bytes are rejected without truncation.
+The final Markdown note must also fit within that limit, including the source,
+metadata and comment.
 
 ## Private links
 
@@ -166,9 +171,9 @@ cannot confirm the repair, retry manually when ready.
 **Clear completed history** forgets only
 local saved receipts. It never removes pending work or GitHub files.
 
-In Settings, **Check connection** reads repository metadata and checks the
-repository ID, private visibility and default branch. It does not write a file
-or establish write access.
+In Settings, **Saved destination** shows the repository configured on this iPhone.
+Tap **Check connection** to verify its ID, private visibility and default branch
+with GitHub. This check does not write a file or establish write access.
 
 <img src="docs/images/history.png" width="270" alt="Queued, unconfirmed and saved entries with their original repository and path">
 

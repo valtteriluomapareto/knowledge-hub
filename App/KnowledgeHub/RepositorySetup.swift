@@ -32,6 +32,7 @@ struct PendingCaptures {
 
 @MainActor @Observable
 final class RepositorySetup {
+  private(set) var announcement: ResultAnnouncement?
   enum Page { case connected, token, loading, picker, failed }
   private(set) var page: Page
   private(set) var repository: Repository?
@@ -40,7 +41,8 @@ final class RepositorySetup {
   private(set) var committing = false
   var selection: Repository?
   private(set) var verified: Repository?
-  private(set) var checking = false
+  private var checkID: UUID?
+  var checking: Bool { checkID != nil }
 
   private(set) var pending = PendingCaptures()
 
@@ -63,17 +65,21 @@ final class RepositorySetup {
 
   func checkConnection() async {
     guard page == .connected, let repository, !checking, !committing else { return }
-    checking = true
-    defer { checking = false }
+    let id = UUID()
+    checkID = id
+    announcement = nil
+    defer { if checkID == id { checkID = nil } }
     verified = nil
     error = nil
     do {
       let result = try await service.checkConnection(repository)
-      guard self.repository == result, page == .connected, !Task.isCancelled else { return }
+      guard checkID == id, !Task.isCancelled else { return }
       verified = result
+      announcement = ResultAnnouncement(
+        text: "Private repository verified. Write access is unverified until you save a note.")
     } catch {
-      guard self.repository == repository, page == .connected, !Task.isCancelled else { return }
-      self.error = error as? CaptureFailure ?? .unavailable
+      guard checkID == id, !Task.isCancelled else { return }
+      report(error)
     }
   }
 
@@ -98,6 +104,9 @@ final class RepositorySetup {
   }
 
   private func endAttempt() {
+    announcement = nil
+    checkID = nil
+    verified = nil
     attempt?.cancel()
     attempt = nil
     choices = nil
@@ -113,7 +122,6 @@ final class RepositorySetup {
 
   func editToken() {
     dismiss()
-    verified = nil
     error = nil
     usingSavedToken = false
     page = .token
@@ -135,7 +143,6 @@ final class RepositorySetup {
     endAttempt()
     let attempt = DiscoveryAttempt()
     self.attempt = attempt
-    verified = nil
     revealed = false
     page = .loading
     error = nil
@@ -150,6 +157,8 @@ final class RepositorySetup {
       choices = result
       selection = result.initialSelection
       page = .picker
+      announcement = ResultAnnouncement(
+        text: result.repositories.isEmpty ? "No repositories found" : "Choose repository")
     } catch {
       fail(error, for: attempt)
     }
@@ -162,13 +171,20 @@ final class RepositorySetup {
       return
     }
     endAttempt()
-    self.error = error as? CaptureFailure ?? .unavailable
+    report(error)
     page = .failed
+  }
+
+  private func report(_ error: Error) {
+    let failure = error as? CaptureFailure ?? .unavailable
+    self.error = failure
+    announcement = ResultAnnouncement(text: "Connection issue. " + failure.message)
   }
 
   func connect() async {
     guard let selection, let choices, let attempt, !committing, page == .picker else { return }
     committing = true
+    announcement = nil
     defer { committing = false }
     do {
       let result = try await service.connect(selection, from: choices)
@@ -176,6 +192,7 @@ final class RepositorySetup {
       repository = result
       editToken()
       page = .connected
+      if !Task.isCancelled { announcement = ResultAnnouncement(text: "Destination saved") }
     } catch {
       fail(error, for: attempt)
     }
@@ -183,12 +200,13 @@ final class RepositorySetup {
 
   func disconnect() async {
     guard !committing, page == .connected else { return }
+    endAttempt()
     committing = true
     defer { committing = false }
     do {
       try await service.disconnect()
       repository = nil
       editToken()
-    } catch { self.error = .keychain }
+    } catch { report(CaptureFailure.keychain) }
   }
 }
