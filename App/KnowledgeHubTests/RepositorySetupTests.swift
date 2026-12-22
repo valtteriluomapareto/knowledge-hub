@@ -199,6 +199,10 @@ extension RepositorySetupTests {
     await history.reload(session)
     #expect(history.items.first?.state == .unconfirmed)
     await history.retry(note.id, session: session)
+    let confirmed = try #require(history.announcement)
+    #expect(confirmed.text == "Saved to GitHub")
+    await history.reload(session)
+    #expect(history.announcement == confirmed)
     #expect(history.items.first?.state == .saved)
     await history.clear(session)
     #expect(history.items.isEmpty)
@@ -341,6 +345,7 @@ extension RepositorySetupTests {
     let repo = try #require(setup.selection)
     await setup.connect()
     #expect(setup.error == .authentication)
+    #expect(setup.announcement?.text.contains("token") == true)
     #expect(setup.choices == nil)
     #expect(setup.needsToken)
     await setup.discover()
@@ -386,6 +391,7 @@ extension RepositorySetupTests {
     await task.value
     #expect(await store.requests == 2)
     #expect(setup.page == .loading)
+    #expect(setup.announcement == nil)
     #expect(setup.error == nil)
     finish.finish()
     await next.value
@@ -526,9 +532,42 @@ extension RepositorySetupTests {
     setup.back()
     #expect(!setup.checking)
     await setup.checkConnection()
+    let latest = try #require(setup.announcement)
     release.finish()
     await task.value
+    #expect(setup.announcement == latest)
     #expect(setup.verified == (oldSuccess ? nil : repo))
     #expect(setup.error == (oldSuccess ? .authentication : nil))
+  }
+}
+
+extension RepositorySetupTests {
+  @MainActor @Test func announcesSetupAndRepeatedChecksWithoutBackgroundUpdates() async throws {
+    let store = SetupStore()
+    let client = GitHubClient { request in
+      await store.recordRequest()
+      if await store.requests == 1 { return .init(status: 200, data: Data("[]".utf8)) }
+      if await store.requests >= 6 { return .init(status: 401, data: Data()) }
+      return reply(request)
+    }
+    let service = InboxService(keychain: store, client: client, queue: nil)
+    let setup = RepositorySetup(repository: nil, service: service)
+    setup.token = "fixture"
+    await setup.discover()
+    #expect(setup.announcement?.text == "No repositories found")
+    await setup.discover()
+    #expect(setup.announcement?.text == "Choose repository")
+    await setup.connect()
+    #expect(setup.announcement?.text == "Destination saved")
+    await setup.checkConnection()
+    let checked = try #require(setup.announcement)
+    #expect(checked.text.contains("Write access"))
+    await setup.refreshPending()
+    #expect(setup.announcement == checked)
+    await setup.checkConnection()
+    #expect(setup.announcement?.text == checked.text)
+    #expect(setup.announcement != checked)
+    await setup.checkConnection()
+    #expect(setup.announcement?.text.contains("token") == true)
   }
 }

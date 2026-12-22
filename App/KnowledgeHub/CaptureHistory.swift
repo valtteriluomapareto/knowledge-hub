@@ -4,6 +4,7 @@ import Observation
 
 @MainActor @Observable
 final class CaptureHistory {
+  private(set) var announcement: ResultAnnouncement?
   private let service: InboxService
   private(set) var items: [QueueEntry] = []
   private(set) var retrying: Set<UUID> = []
@@ -30,6 +31,12 @@ final class CaptureHistory {
     defer { retrying.remove(id) }
     _ = await service.deliver(id)
     await reload(session)
+    guard !Task.isCancelled else { return }
+    if failed {
+      announcement = ResultAnnouncement(text: "Couldn’t update history")
+    } else if let outcome = items.first(where: { $0.id == id })?.presentedOutcome {
+      announcement = ResultAnnouncement(save: outcome)
+    }
   }
 
   func discard(_ selected: QueueEntry, session: SaveSession) async -> CaptureQueue.DiscardResult {

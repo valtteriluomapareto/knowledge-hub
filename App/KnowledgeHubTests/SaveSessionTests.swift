@@ -42,6 +42,7 @@ struct SaveSessionTests {
     session.cancel()
     finish.finish()
     await task.value
+    #expect(session.announcement == nil)
     #expect(session.state == .finished(.unconfirmed))
   }
 }
@@ -122,7 +123,9 @@ extension SaveSessionTests {
     let interrupted = try #require(try queue.claim(id, now: .distantPast))
     #expect(try queue.finish(interrupted, outcome: .unconfirmed))
     _ = await queue.deliver(id, client: GitHubClient { _ in throw CaptureFailure.offline }) { nil }
+    let original = try #require(session.announcement)
     session.reconcile(try queue.read(id))
+    #expect(session.announcement == original)
     #expect(session.state == .finished(.unconfirmed))
     #expect(session.lastError == .unconfigured)
   }
@@ -158,5 +161,41 @@ extension SaveSessionTests {
     #expect(attempts.count == 2)
     #expect(attempts.first?.id == attempts.last?.id)
     #expect(attempts.first?.bytes == attempts.last?.bytes)
+  }
+}
+
+extension SaveSessionTests {
+  @Test func explicitAttemptsProduceDistinctPrivateResults() async throws {
+    let draft = Capture(text: "example body", comment: "example comment")
+    let outcomes: [SaveOutcome] = [
+      .failed(.storage), .failed(.storage), .queued, .queued, .conflict, .unconfirmed,
+      .failed(.authentication), .saved(commit: "example"),
+    ]
+    var next = outcomes.makeIterator()
+    let session = SaveSession { _, _ in next.next() ?? .failed(.unavailable) }
+    await session.save(draft, to: repo)
+    let first = try #require(session.announcement)
+    #expect(first.text.contains("local copy"))
+    await session.save(draft, to: repo)
+    #expect(session.announcement?.text == first.text)
+    #expect(session.announcement != first)
+
+    await session.save(draft, to: repo)
+    let queued = try #require(session.announcement)
+    #expect(queued.text == "Queued on this iPhone")
+    await session.retry()
+    #expect(session.announcement != queued)
+    #expect(session.announcement?.text == queued.text)
+    await session.retry()
+    #expect(session.announcement?.text == "File conflict")
+    await session.retry()
+    #expect(session.announcement?.text == "Save unconfirmed")
+    await session.retry()
+    #expect(session.announcement?.text == "Save unconfirmed")
+    await session.retry()
+    let saved = try #require(session.announcement)
+    #expect(saved.text == "Saved to GitHub")
+    await session.retry()
+    #expect(session.announcement == saved)
   }
 }
