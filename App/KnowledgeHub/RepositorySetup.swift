@@ -32,6 +32,7 @@ struct PendingCaptures {
 
 @MainActor @Observable
 final class RepositorySetup {
+  private(set) var announcement: ResultAnnouncement?
   enum Page { case connected, token, loading, picker, failed }
   private(set) var page: Page
   private(set) var repository: Repository?
@@ -73,9 +74,11 @@ final class RepositorySetup {
       let result = try await service.checkConnection(repository)
       guard checkID == id, !Task.isCancelled else { return }
       verified = result
+      announcement = ResultAnnouncement(
+        text: "Private repository verified. Write access is unverified until you save a note.")
     } catch {
       guard checkID == id, !Task.isCancelled else { return }
-      self.error = error as? CaptureFailure ?? .unavailable
+      report(error)
     }
   }
 
@@ -100,6 +103,7 @@ final class RepositorySetup {
   }
 
   private func endAttempt() {
+    announcement = nil
     checkID = nil
     verified = nil
     attempt?.cancel()
@@ -152,6 +156,8 @@ final class RepositorySetup {
       choices = result
       selection = result.initialSelection
       page = .picker
+      announcement = ResultAnnouncement(
+        text: result.repositories.isEmpty ? "No repositories found" : "Choose repository")
     } catch {
       fail(error, for: attempt)
     }
@@ -164,8 +170,14 @@ final class RepositorySetup {
       return
     }
     endAttempt()
-    self.error = error as? CaptureFailure ?? .unavailable
+    report(error)
     page = .failed
+  }
+
+  private func report(_ error: Error) {
+    let failure = error as? CaptureFailure ?? .unavailable
+    self.error = failure
+    announcement = ResultAnnouncement(text: "Connection issue. " + failure.message)
   }
 
   func connect() async {
@@ -178,6 +190,7 @@ final class RepositorySetup {
       repository = result
       editToken()
       page = .connected
+      if !Task.isCancelled { announcement = ResultAnnouncement(text: "Destination saved") }
     } catch {
       fail(error, for: attempt)
     }
@@ -192,6 +205,6 @@ final class RepositorySetup {
       try await service.disconnect()
       repository = nil
       editToken()
-    } catch { self.error = .keychain }
+    } catch { report(CaptureFailure.keychain) }
   }
 }

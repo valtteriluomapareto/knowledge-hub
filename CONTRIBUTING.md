@@ -343,6 +343,11 @@ commit. Also test a missing note and a missing attachment separately.
 With VoiceOver, confirm Settings initially describes a saved destination. Check
 the connection online, offline and online again. Confirm each result is clear
 without color and that switching destinations clears the previous result.
+Complete discovery, connection, capture and retry with VoiceOver on an iPhone.
+Check both Uplink and the share sheet. Listen for one result per attempt,
+including a repeated failure, an inline validation error and a conflict.
+Retry from History too. Confirm refreshes stay quiet and announcements omit
+private content. Record signed-device results in #5.
 
 Check recovery in the app and share extension with synthetic captures. For a
 rejected token, confirm the app opens Update token and the share sheet offers

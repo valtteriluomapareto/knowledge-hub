@@ -162,6 +162,12 @@ struct RepositoryLabel: View {
 }
 
 extension CaptureFailure {
+  var inlineMessage: String {
+    self == .storage
+      ? "Couldn’t keep a local copy. Keep this draft open, free up space and try again."
+      : message
+  }
+
   var message: String {
     switch self {
     case .invalidAttachment:

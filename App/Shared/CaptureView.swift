@@ -17,6 +17,7 @@ struct CaptureView: View {
   private var queueOnly: Bool { sharing && editor.draft.attachment?.info.requiresApp == true }
   private var saving: Bool { editor.session.state == .saving }
 
+  @Environment(\.scenePhase) private var phase
   @Environment(\.dynamicTypeSize) private var typeSize
 
   private var composing: Bool {
@@ -96,6 +97,7 @@ struct CaptureView: View {
       Hub.canvas.ignoresSafeArea()
     }
     .onChange(of: editor.draft.markdown) { copied = false }
+    .announceResult(editor.session.announcement, active: phase == .active && !confirmLeave)
     .onDisappear { cancel() }
     .alert(sharing ? "Close this capture?" : "Start a new capture?", isPresented: $confirmLeave) {
       Button("Cancel", role: .cancel) {}
@@ -310,9 +312,7 @@ struct CaptureView: View {
   @ViewBuilder private var saveError: some View {
     if let failure = editor.session.lastError, !saving, editing == nil {
       Label(
-        failure == .storage
-          ? "Couldn’t keep a local copy. Keep this draft open, free up space and try again."
-          : failure.message,
+        failure.inlineMessage,
         systemImage: "xmark.circle"
       ).font(.subheadline).foregroundStyle(Hub.error)
     }
