@@ -198,8 +198,16 @@ extension RepositorySetupTests {
     let history = CaptureHistory(service: service)
     await history.reload(session)
     #expect(history.items.first?.state == .unconfirmed)
+    let sibling = folder.appending(path: UUID().uuidString + ".plist")
+    try Data().write(to: sibling)
     await history.retry(note.id, session: session)
+    #expect(history.failed)
+    let confirmed = try #require(history.announcement)
+    #expect(confirmed.text == "Saved to GitHub")
+    await history.reload(session)
+    #expect(history.announcement == confirmed)
     #expect(history.items.first?.state == .saved)
+    try FileManager.default.removeItem(at: sibling)
     await history.clear(session)
     #expect(history.items.isEmpty)
     #expect(session.state == .finished(.saved(commit: nil)))
@@ -341,6 +349,7 @@ extension RepositorySetupTests {
     let repo = try #require(setup.selection)
     await setup.connect()
     #expect(setup.error == .authentication)
+    #expect(setup.announcement?.text.contains("token") == true)
     #expect(setup.choices == nil)
     #expect(setup.needsToken)
     await setup.discover()
@@ -386,6 +395,7 @@ extension RepositorySetupTests {
     await task.value
     #expect(await store.requests == 2)
     #expect(setup.page == .loading)
+    #expect(setup.announcement == nil)
     #expect(setup.error == nil)
     finish.finish()
     await next.value
@@ -457,5 +467,132 @@ extension RepositorySetupTests {
     #expect(!setup.committing)
     #expect(await store.writes == 0)
     #expect(setup.repository == nil)
+  }
+}
+
+extension RepositorySetupTests {
+  @MainActor
+  @Test(arguments: [
+    CaptureFailure.unsafeDestination, .offline, .authentication,
+  ])
+  func checksReflectCurrentAccess(failure: CaptureFailure) async throws {
+    let store = SetupStore()
+    let repo = Repository(id: 7, fullName: "ava/notes", branch: "main")
+    try await store.store(GitHubAccount(repository: repo, token: "fixture"), ifCurrent: {})
+    let client = GitHubClient { request in
+      await store.recordRequest()
+      guard await store.requests == 2 else { return reply(request) }
+      switch failure {
+      case .offline: throw URLError(.notConnectedToInternet)
+      case .authentication: return .init(status: 401, data: Data())
+      default:
+        let json =
+          #"{"id":7,"full_name":"ava/notes","private":false,"visibility":"public","default_branch":"main"}"#
+        return .init(status: 200, data: Data(json.utf8))
+      }
+    }
+    let service = InboxService(keychain: store, client: client, queue: nil)
+    let setup = RepositorySetup(repository: repo, service: service)
+    #expect(setup.verified == nil && setup.error == nil)
+    await setup.checkConnection()
+    #expect(setup.verified == repo)
+    await setup.checkConnection()
+    #expect(setup.repository == repo)
+    #expect(setup.error == failure)
+    #expect(setup.verified == nil)
+    await setup.checkConnection()
+    #expect(setup.verified == repo)
+    #expect(setup.error == nil)
+    await setup.discover(useSaved: true)
+    #expect(setup.verified == nil)
+    setup.back()
+    #expect(setup.page == .connected)
+    #expect(setup.verified == nil)
+  }
+
+  @MainActor @Test(.timeLimit(.minutes(1)), arguments: [true, false])
+  func lateCheckAfterBackCannotReplaceCurrentResult(oldSuccess: Bool) async throws {
+    let store = SetupStore()
+    let repo = Repository(id: 7, fullName: "ava/notes", branch: "main")
+    try await store.store(GitHubAccount(repository: repo, token: "fixture"), ifCurrent: {})
+    let (started, signal) = AsyncStream<Void>.makeStream()
+    let (resume, release) = AsyncStream<Void>.makeStream()
+    defer { release.finish() }
+    let client = GitHubClient { request in
+      await store.recordRequest()
+      let first = await store.requests == 1
+      if first {
+        signal.yield()
+        for await _ in resume { break }
+      }
+      return first == oldSuccess ? reply(request) : .init(status: 401, data: Data())
+    }
+    let service = InboxService(keychain: store, client: client, queue: nil)
+    let setup = RepositorySetup(repository: repo, service: service)
+    let task = Task { await setup.checkConnection() }
+    for await _ in started { break }
+    #expect(setup.checking)
+    setup.editToken()
+    setup.back()
+    #expect(!setup.checking)
+    await setup.checkConnection()
+    let latest = try #require(setup.announcement)
+    release.finish()
+    await task.value
+    #expect(setup.announcement == latest)
+    #expect(setup.verified == (oldSuccess ? nil : repo))
+    #expect(setup.error == (oldSuccess ? .authentication : nil))
+  }
+}
+
+extension RepositorySetupTests {
+  @MainActor @Test func announcesSetupAndRepeatedChecksWithoutBackgroundUpdates() async throws {
+    let store = SetupStore()
+    let client = GitHubClient { request in
+      await store.recordRequest()
+      if await store.requests == 1 { return .init(status: 200, data: Data("[]".utf8)) }
+      if await store.requests >= 6 { return .init(status: 401, data: Data()) }
+      return reply(request)
+    }
+    let service = InboxService(keychain: store, client: client, queue: nil)
+    let setup = RepositorySetup(repository: nil, service: service)
+    setup.token = "fixture"
+    await setup.discover()
+    #expect(setup.announcement?.text == "No repositories found")
+    await setup.discover()
+    #expect(setup.announcement?.text == "Choose repository")
+    await setup.connect()
+    #expect(setup.announcement?.text == "Destination saved")
+    await setup.checkConnection()
+    let checked = try #require(setup.announcement)
+    #expect(checked.text.contains("Write access"))
+    await setup.refreshPending()
+    #expect(setup.announcement == checked)
+    await setup.checkConnection()
+    #expect(setup.announcement?.text == checked.text)
+    #expect(setup.announcement != checked)
+    await setup.checkConnection()
+    #expect(setup.announcement?.text.contains("token") == true)
+  }
+}
+
+extension RepositorySetupTests {
+  @MainActor @Test func historyRetryCannotAnnounceCachedItemAfterFailedReload() async throws {
+    let folder = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: folder) }
+    let queue = CaptureQueue(directory: folder)
+    let session = SaveSession { _, _ in .queued }
+    let note = try InboxNote(capture: Capture(text: "example"), repository: original.repository)
+    try queue.enqueue(note)
+    let service = InboxService(
+      keychain: SetupStore(), client: GitHubClient { reply($0) }, queue: queue)
+    let history = CaptureHistory(service: service)
+    await history.reload(session)
+    #expect(history.items.first?.state == .queued)
+    try FileManager.default.removeItem(at: folder)
+    try Data().write(to: folder)
+    await history.retry(note.id, session: session)
+    #expect(history.failed)
+    #expect(history.announcement?.text == "Couldn’t update history")
   }
 }

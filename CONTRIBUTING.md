@@ -308,6 +308,9 @@ Mac off, share a public URL and selected text separately, add comments and verif
 file per capture under `inbox/`. Check the original URL after editing the body, compare
 the bytes, try an offline save, and verify that disconnecting in the app removes
 extension access. The hosted Keychain test runs in the app process only.
+Share generated text and links just below, at and above 1,000,000 UTF-8 bytes.
+Include multibyte characters and a large fallback title. Check extension memory
+on the phone. Oversized input must show an error without queuing a partial note.
 In both hosts use synthetic links only. Check a URL with an embedded username,
 a signed query, an ordinary fragment and an edited source. Cancel the review,
 then choose removal. Verify the preview, recovery copy, source metadata, Markdown
@@ -324,6 +327,11 @@ Reconnect to the original destination and verify eligible retries resume. Try
 Keep and Discard on an unsent capture. Confirm active, uncertain and partial
 uploads have no discard option and remote files remain unchanged.
 
+On a small display at accessibility text sizes, scroll through a long History,
+Settings and the repository picker. Close or Back should stay visible at the
+leading edge and come before the page content in VoiceOver. Repeat in Share
+with the keyboard open, during private-link review and on the receipt.
+
 Check that Close warns before losing edits, that updating the token starts masked
 after Back, and that setup preserves a draft. With a slow connection, go back
 during discovery and check that late results do not reopen the picker. Try an
@@ -334,6 +342,15 @@ the editor, relaunch and confirm that no automatic retry runs. Move the asset
 aside but leave a conflicting note. **Check and retry** should write nothing.
 Restore both matching files, recheck and confirm a saved receipt without a new
 commit. Also test a missing note and a missing attachment separately.
+
+With VoiceOver, confirm Settings initially describes a saved destination. Check
+the connection online, offline and online again. Confirm each result is clear
+without color and that switching destinations clears the previous result.
+Complete discovery, connection, capture and retry with VoiceOver on an iPhone.
+Check both Uplink and the share sheet. Listen for one result per attempt,
+including a repeated failure, an inline validation error and a conflict.
+Retry from History too. Confirm refreshes stay quiet and announcements omit
+private content. Record signed-device results in #5.
 
 Check recovery in the app and share extension with synthetic captures. For a
 rejected token, confirm the app opens Update token and the share sheet offers
@@ -351,6 +368,11 @@ and that files over 1 MB can save directly from the app. Share one JPEG, PNG and
 HEIC from Photos and a PDF from Files, each with and without a comment. Compare
 the bytes with the representation the provider returned. Follow the Markdown link
 from GitHub and Obsidian. Try the same filename twice and check for distinct paths.
+
+With no account configured, share a 10 MB file and check that setup appears
+without importing the file. Try a link with an image preview and confirm the URL
+still appears. Check disconnected History in the app. After connecting, share the
+file again and verify normal staging.
 
 Test 999,999, 1,000,000 and 1,000,001 bytes, then 9,999,999, 10,000,000 and
 10,000,001 bytes. Check extension memory at the cap and that large uploads wait for

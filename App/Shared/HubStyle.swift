@@ -54,6 +54,31 @@ struct HubPage<Content: View>: View {
   }
 }
 
+/// Keep navigation ahead of the scrolling content, including with the keyboard open.
+struct SheetHeader: View {
+  var title: String?
+  var back = false
+  let action: () -> Void
+
+  var body: some View {
+    HStack(spacing: 8) {
+      RoundButton(
+        title: back ? "Back" : "Close", icon: back ? "chevron.left" : "xmark", action: action)
+      Spacer(minLength: 0)
+      if let title {
+        Text(title).font(.headline).lineLimit(1).minimumScaleFactor(0.65)
+          .accessibilityAddTraits(.isHeader)
+      } else {
+        Brand()
+      }
+      Spacer(minLength: 0)
+      Color.clear.frame(width: 44, height: 44).accessibilityHidden(true)
+    }
+    .padding(.horizontal, 20).padding(.vertical, 10)
+    .foregroundStyle(Hub.ink).buttonStyle(.plain)
+  }
+}
+
 struct Brand: View {
   var display = false
 
@@ -137,6 +162,12 @@ struct RepositoryLabel: View {
 }
 
 extension CaptureFailure {
+  var inlineMessage: String {
+    self == .storage
+      ? "Couldn’t keep a local copy. Keep this draft open, free up space and try again."
+      : message
+  }
+
   var message: String {
     switch self {
     case .invalidAttachment:

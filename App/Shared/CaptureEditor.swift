@@ -101,7 +101,7 @@ final class CaptureEditor {
   func refresh() async {
     do {
       let current = try await service.destination()
-      if current == nil {
+      if current == nil && !service.fromExtension {
         if let snapshot = try? await service.snapshot() {
           updateUploads(.scanned(snapshot.entries, hasUnreadable: snapshot.hasUnreadable))
         } else {
@@ -157,7 +157,7 @@ final class CaptureEditor {
         return
       }
     } catch {
-      session.rejectLink(error as? CaptureFailure ?? .invalidCapture)
+      session.reject(error as? CaptureFailure ?? .invalidCapture)
       return
     }
     await session.save(draft, to: repository)

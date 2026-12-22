@@ -45,6 +45,7 @@ public enum SaveOutcome: Equatable, Sendable {
 
 /// Freeze all inputs to a single create operation, including the path used for recovery.
 public struct InboxNote: Sendable {
+  public static let maximumBytes = 1_000_000
   public let id: UUID
   public let created: Date
   public let attachment: StagedAttachment?
@@ -102,7 +103,7 @@ public struct InboxNote: Sendable {
     }
     bytes = Data(lines.joined(separator: "\n").utf8)
     // Keep retry verification within GitHub's inline Contents API response limit.
-    guard bytes.count <= 1_000_000 else { throw CaptureFailure.tooLarge }
+    guard bytes.count <= Self.maximumBytes else { throw CaptureFailure.tooLarge }
   }
 }
 
