@@ -99,13 +99,32 @@ public struct QueueEntry: Codable, Identifiable, Sendable {
 /// No network operation or Swift suspension point holds a file lock.
 public struct CaptureQueue: Sendable {
   let directory: URL
-  public init(directory: URL) { self.directory = directory }
+  let demoRoot: URL?
+
+  public init(directory: URL) {
+    self.directory = directory
+    demoRoot = nil
+  }
+
+  init(demoDirectory: URL, root: URL) {
+    directory = demoDirectory
+    demoRoot = root
+  }
 
   private func file(_ id: UUID) -> URL {
     directory.appending(path: id.uuidString + ".plist")
   }
 
   func locked<T>(_ work: () throws -> T) throws -> T {
+    if let demoRoot {
+      // The lock outlives every session. A late provider must never recreate its directory.
+      return try CaptureQueue(directory: demoRoot).locked {
+        guard FileManager.default.fileExists(atPath: directory.path) else {
+          throw CaptureFailure.storage
+        }
+        return try work()
+      }
+    }
     let fm = FileManager.default
     if !fm.fileExists(atPath: directory.path) {
       try fm.createDirectory(at: directory, withIntermediateDirectories: true)
@@ -144,8 +163,13 @@ public struct CaptureQueue: Sendable {
   }
 
   public func enqueue(_ note: InboxNote) throws {
+    guard (demoRoot != nil) == (note.repository == DemoInbox.repository) else {
+      throw CaptureFailure.destinationChanged
+    }
     if let attachment = note.attachment {
-      guard try attachment.info.matchesFile(attachment.url) else { throw CaptureFailure.storage }
+      guard attachment.url.deletingLastPathComponent().path == directory.path,
+        try attachment.info.matchesFile(attachment.url)
+      else { throw CaptureFailure.storage }
     }
     try locked {
       try Task.checkCancellation()
@@ -285,6 +309,7 @@ public struct CaptureQueue: Sendable {
     _ id: UUID, client: GitHubClient, trigger: Trigger = .manual,
     credentials: @escaping @Sendable () async throws -> GitHubAccount?
   ) async -> SaveOutcome {
+    guard demoRoot == nil else { return .failed(.destinationChanged) }
     do {
       guard let entry = try claim(id, now: Date(), trigger: trigger) else {
         return try result(id)

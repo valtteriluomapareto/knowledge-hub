@@ -208,7 +208,7 @@ extension RepositorySetupTests {
     #expect(history.announcement == confirmed)
     #expect(history.items.first?.state == .saved)
     try FileManager.default.removeItem(at: sibling)
-    await history.clear(session)
+    await history.clear(history.savedIDs, session: session)
     #expect(history.items.isEmpty)
     #expect(session.state == .finished(.saved(commit: nil)))
     await session.retry()

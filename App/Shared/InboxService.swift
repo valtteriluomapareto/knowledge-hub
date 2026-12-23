@@ -44,13 +44,35 @@ struct RepositoryChoices: Sendable {
 /// One setup session per settings flow. Only Connect persists the pending token.
 actor InboxService {
   static let shared = InboxService()
-  static var sharedQueue: CaptureQueue? {
+  private static var container: URL? {
     FileManager.default.containerURL(
       forSecurityApplicationGroupIdentifier: "group.dev.valtteriluoma.knowledgehub"
     )
-    .map { CaptureQueue(directory: $0.appending(path: "Captures", directoryHint: .isDirectory)) }
   }
 
+  static var sharedQueue: CaptureQueue? {
+    container.map {
+      CaptureQueue(directory: $0.appending(path: "Captures", directoryHint: .isDirectory))
+    }
+  }
+
+  static var demoRoot: URL? { container?.appending(path: "Demo", directoryHint: .isDirectory) }
+
+  static func current(in root: URL? = demoRoot) throws -> InboxService {
+    guard let root else { throw CaptureFailure.storage }
+    guard let demo = try DemoInbox.current(in: root) else { return .shared }
+    return InboxService(demo: demo)
+  }
+
+  func startDemo(in root: URL? = InboxService.demoRoot) async throws -> InboxService {
+    guard let root, demo == nil, !fromExtension, try await keychain.read() == nil else {
+      throw CaptureFailure.destinationChanged
+    }
+    discovery?.cancel()
+    return InboxService(demo: try DemoInbox.start(in: root))
+  }
+
+  nonisolated let demo: DemoInbox?
   nonisolated let queue: CaptureQueue?
   nonisolated let fromExtension: Bool
   private var uploads: [UUID: Task<SaveOutcome, Never>] = [:]
@@ -63,22 +85,29 @@ actor InboxService {
   init(
     keychain: any AccountStore = AccountKeychain.shared, client: GitHubClient = GitHubClient(),
     queue: CaptureQueue? = InboxService.sharedQueue,
-    fromExtension: Bool = Bundle.main.bundleURL.pathExtension == "appex"
+    fromExtension: Bool = Bundle.main.bundleURL.pathExtension == "appex",
+    demo: DemoInbox? = nil
   ) {
-    self.queue = queue
+    self.demo = demo
+    self.queue = demo?.queue ?? queue
     self.fromExtension = fromExtension
     self.keychain = keychain
     self.client = client
   }
 
   func destination() async throws -> Repository? {
-    try await keychain.read()?.repository
+    if let demo {
+      _ = try demo.isOffline()
+      return DemoInbox.repository
+    }
+    return try await keychain.read()?.repository
   }
 
   /// Supply a new token to connect or replace credentials. Omit it to switch repos.
   func discover(token: String? = nil, attempt: DiscoveryAttempt = DiscoveryAttempt()) async throws
     -> RepositoryChoices
   {
+    guard demo == nil else { throw CaptureFailure.destinationChanged }
     try attempt.check()
     discovery?.cancel()
     discovery = attempt
@@ -103,6 +132,7 @@ actor InboxService {
 
   func connect(_ repository: Repository, from choices: RepositoryChoices) async throws -> Repository
   {
+    guard demo == nil else { throw CaptureFailure.destinationChanged }
     let attempt = choices.attempt
     guard discovery === attempt, choices.repositories.contains(repository)
     else { throw CancellationError() }
@@ -124,6 +154,7 @@ actor InboxService {
   }
 
   func disconnect() async throws {
+    guard demo == nil else { throw CaptureFailure.destinationChanged }
     discovery?.cancel()
     try await keychain.remove()
     for upload in uploads.values { upload.cancel() }
@@ -141,6 +172,10 @@ actor InboxService {
 
   func deliver(_ id: UUID, trigger: CaptureQueue.Trigger = .manual) async -> SaveOutcome {
     guard let queue else { return .failed(.storage) }
+    if let demo {
+      // The note was already enqueued. Preserve that distinction on a local write error.
+      do { return try demo.save(id) } catch { return .unconfirmed }
+    }
     if let active = uploads[id] { return await active.value }
     let task = Task { [client, keychain] in
       await queue.deliver(id, client: client, trigger: trigger) {
@@ -226,7 +261,7 @@ actor InboxService {
       case .paused: if !onActivation { continue }
       default: if !item.isDue(at: Date()) { continue }
       }
-      await report(.starting(item.id))
+      if demo == nil { await report(.starting(item.id)) }
       guard !Task.isCancelled else { return }
       _ = await deliver(item.id, trigger: onActivation ? .activation : .scheduled)
       do {
@@ -253,6 +288,7 @@ extension InboxService {
   }
 
   func checkConnection(_ repo: Repository) async throws -> Repository {
+    guard demo == nil else { throw CaptureFailure.destinationChanged }
     guard let account = try await keychain.read(), account.repository == repo else {
       throw CaptureFailure.destinationChanged
     }

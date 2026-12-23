@@ -11,4 +11,6 @@ Uplink sends your captures directly to GitHub. Attachments keep their original m
 
 Getting started
 
-You need a GitHub account, a private repository with an initial commit and a fine-grained personal access token. Choose a dedicated notes repository and grant the token Contents read and write access to that repository alone. This access covers the entire repository. Uplink stores the token in Keychain on your iPhone.
+To try a local demo, tap Connect to GitHub, expand Setup help and choose Try demo. Demo captures stay on this iPhone and are deleted when you end the demo.
+
+To save to GitHub, you need a GitHub account, a private repository with an initial commit and a fine-grained personal access token. Choose a dedicated notes repository and grant the token Contents read and write access to that repository alone. This access covers the entire repository. Uplink stores the token in Keychain on your iPhone.

@@ -96,7 +96,8 @@ final class SaveSession {
     defer {
       if !Task.isCancelled, !task.isCancelled {
         if case .finished(let outcome) = state {
-          announcement = ResultAnnouncement(save: outcome)
+          announcement = ResultAnnouncement(
+            save: outcome, demo: note.repository == DemoInbox.repository)
         } else if let lastError {
           announcement = ResultAnnouncement(text: lastError.inlineMessage)
         }

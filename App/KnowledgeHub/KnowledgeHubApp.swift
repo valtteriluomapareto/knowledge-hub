@@ -11,17 +11,45 @@ struct KnowledgeHubApp: App {
   var body: some Scene {
     WindowGroup {
       #if DEBUG && targetEnvironment(simulator)
-        launch.root { MainCapture() }
+        launch.root { InboxRoot() }
       #else
-        MainCapture()
+        InboxRoot()
       #endif
     }
   }
 }
 
+private struct InboxRoot: View {
+  @State private var service: InboxService?
+  @State private var failed = false
+
+  var body: some View {
+    if let service {
+      MainCapture(editor: CaptureEditor(service: service)) { self.service = $0 }
+        .id(ObjectIdentifier(service))
+    } else if failed {
+      ContentUnavailableView {
+        Label("Can’t open inbox", systemImage: "lock")
+      } description: {
+        Text("Unlock this iPhone and try again.")
+      } actions: {
+        Button("Try again", action: open)
+      }
+    } else {
+      ProgressView().task { open() }
+    }
+  }
+
+  private func open() {
+    do { service = try InboxService.current() } catch { failed = true }
+  }
+}
+
 private struct MainCapture: View {
   @Environment(\.scenePhase) private var phase
-  @State private var editor = CaptureEditor()
+  @State var editor: CaptureEditor
+  let switchInbox: (InboxService) -> Void
+  @State private var allowLargeDemoFiles = false
   @State private var showingSources = false
   @State private var showingHistory = false
   @State private var settings: SettingsIntent?
@@ -31,9 +59,14 @@ private struct MainCapture: View {
       editor: editor, settings: { settings = $0 }, history: { showingHistory = true },
       attach: { showingSources = true }
     )
-    .modifier(AttachmentPicker(editor: editor, showingSources: $showingSources))
+    .modifier(
+      AttachmentPicker(
+        editor: editor, showingSources: $showingSources, allowLargeDemoFiles: allowLargeDemoFiles)
+    )
     .sheet(isPresented: $showingHistory) {
-      HistoryView(session: editor.session, history: CaptureHistory(), onDiscard: editor.discarded)
+      HistoryView(
+        session: editor.session, history: CaptureHistory(service: editor.service),
+        onDiscard: editor.discarded)
     }
     .task(id: phase == .active && settings == nil) {
       guard phase == .active && settings == nil else { return }
@@ -51,7 +84,13 @@ private struct MainCapture: View {
       }
     }
     .sheet(item: $settings) { intent in
-      SettingsView(setup: RepositorySetup(repository: editor.repository), intent: intent)
+      if let demo = editor.service.demo {
+        DemoSettings(demo: demo, allowLarge: $allowLargeDemoFiles) { switchInbox(.shared) }
+      } else {
+        SettingsView(
+          setup: RepositorySetup(repository: editor.repository, service: editor.service),
+          intent: intent, enterDemo: editor.needsSetup ? switchInbox : nil)
+      }
     }
   }
 }

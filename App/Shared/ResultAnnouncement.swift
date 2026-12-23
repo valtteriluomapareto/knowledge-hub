@@ -18,10 +18,10 @@ final class ResultAnnouncement: Equatable {
 }
 
 extension ResultAnnouncement {
-  convenience init(save outcome: SaveOutcome) {
+  convenience init(save outcome: SaveOutcome, demo: Bool = false) {
     switch outcome {
-    case .saved: self.init(text: "Saved to GitHub")
-    case .queued: self.init(text: "Queued on this iPhone")
+    case .saved: self.init(text: demo ? "Saved to demo inbox" : "Saved to GitHub")
+    case .queued: self.init(text: demo ? "Queued in demo inbox" : "Queued on this iPhone")
     case .conflict: self.init(text: "File conflict")
     case .unconfirmed: self.init(text: "Save unconfirmed")
     case .failed(let reason): self.init(text: "Couldn’t save. " + reason.message)
