@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct KnowledgeHubApp: App {
+  private let previewPrivacy = PreviewPrivacy()
+
   #if DEBUG && targetEnvironment(simulator)
     private let launch = ControlLaunch.parse(Array(CommandLine.arguments.dropFirst()))
   #endif
