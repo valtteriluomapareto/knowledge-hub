@@ -74,6 +74,7 @@ struct DemoSettings: View {
         Button("End demo", role: .destructive) { confirm = true }
           .font(.headline).foregroundStyle(Hub.error).frame(maxWidth: .infinity, minHeight: 56)
           .padding(.top, 16)
+        HelpLinks()
       }
     }
     .background(Hub.canvas.ignoresSafeArea())

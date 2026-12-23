@@ -158,28 +158,7 @@ struct SettingsView: View {
       Text("Your token is stored in Keychain on this iPhone only after you connect a repository.")
     }.font(.footnote).foregroundStyle(Hub.muted).padding(.bottom, 20)
     MainAction(title: "Continue") { discover() }.disabled(!validInput)
-    helpLinks
-  }
-
-  private var helpLinks: some View {
-    ViewThatFits(in: .horizontal) {
-      HStack(spacing: 24) { helpItems }.fixedSize(horizontal: true, vertical: false)
-      VStack(spacing: 0) { helpItems }
-    }
-    .font(.subheadline)
-    .frame(maxWidth: .infinity)
-    .padding(.top, 8)
-  }
-
-  @ViewBuilder private var helpItems: some View {
-    if let site = URL(string: "https://valtteriluomapareto.github.io/uplink/") {
-      Link(destination: site.appending(path: "privacy/")) {
-        Text("Privacy Policy").underline().frame(minHeight: 44)
-      }
-      Link(destination: site.appending(path: "support/")) {
-        Text("Support").underline().frame(minHeight: 44)
-      }
-    }
+    HelpLinks()
   }
 
   private var validInput: Bool {
@@ -353,8 +332,32 @@ struct SettingsView: View {
           }
         }
       }.tint(Hub.success).hubPanel(padding: 12)
-      helpLinks
+      HelpLinks()
     }.padding(.top, 16)
       .task { await setup.refreshPending() }
+  }
+}
+
+/// Setup, connected Settings and the demo all need a route to the policy and support.
+struct HelpLinks: View {
+  var body: some View {
+    ViewThatFits(in: .horizontal) {
+      HStack(spacing: 24) { items }.fixedSize(horizontal: true, vertical: false)
+      VStack(spacing: 0) { items }
+    }
+    .font(.subheadline)
+    .frame(maxWidth: .infinity)
+    .padding(.top, 8)
+  }
+
+  @ViewBuilder private var items: some View {
+    if let site = URL(string: "https://valtteriluomapareto.github.io/uplink/") {
+      Link(destination: site.appending(path: "privacy/")) {
+        Text("Privacy Policy").underline().frame(minHeight: 44)
+      }
+      Link(destination: site.appending(path: "support/")) {
+        Text("Support").underline().frame(minHeight: 44)
+      }
+    }
   }
 }

@@ -11,7 +11,7 @@ export default defineConfig({
 	trailingSlash: 'always',
 	integrations: [
 		sitemap({
-			filter: (url) => !url.endsWith('/privacy/') && !url.endsWith('/404/'),
+			filter: (url) => !url.endsWith('/404/'),
 		}),
 	],
 });
