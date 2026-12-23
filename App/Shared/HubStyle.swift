@@ -99,7 +99,9 @@ struct RoundButton: View {
       Image(systemName: icon).font(.system(size: 16))
         .foregroundStyle(enabled ? Hub.ink : Hub.muted)
         .frame(width: 44, height: 44).background(enabled ? Hub.panel : Hub.disabled, in: Circle())
-    }.accessibilityLabel(title)
+    }
+    .accessibilityLabel(title)
+    .accessibilityShowsLargeContentViewer { Label(title, systemImage: icon) }
   }
 }
 

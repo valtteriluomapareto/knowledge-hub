@@ -244,7 +244,8 @@ struct SettingsView: View {
 
   private func row(_ title: String, _ icon: String, value: String? = nil) -> some View {
     HStack(spacing: 12) {
-      Image(systemName: icon).foregroundStyle(Hub.muted).frame(width: 20)
+      Image(systemName: icon).foregroundStyle(Hub.muted).fixedSize().frame(minWidth: 20)
+        .accessibilityHidden(true)
       if let value {
         ViewThatFits(in: .horizontal) {
           HStack {
