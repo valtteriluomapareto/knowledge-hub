@@ -89,6 +89,7 @@ extension Capture {
 
   private static func isOpaqueFragment(_ fragment: String) -> Bool {
     guard fragment.count >= 20, !fragment.contains(where: \.isWhitespace) else { return false }
+    if UUID(uuidString: fragment) != nil { return true }
     // A lowercase, hyphenated section heading is usually a plain document anchor.
     if fragment.contains("-"), fragment.allSatisfy({ $0 == "-" || $0.isLowercase }) { return false }
     // So are short words with at most one number, such as Early_life or issuecomment-123.

@@ -106,7 +106,8 @@ struct LinkPrivacyTests {
     "ghp_abcdefghijklmnopqrstuvwxyzabcdefghij", "team-1234567890-abcdefghijklmnop",
     "eyJhbGciOi-eyJzdWIiOi-abcdefgh", "eyJhbGciOi.eyJzdWIiOi.abcdefgh",
     "ABCDE-12345-FGHIJ-67890-KLMNO", "123456-789012-345678-901234",
-    "deadbeef-1234-4321-8888-123456789012", "550e8400-e29b-41d4-a716-446655440000",
+    "deadbeef-abcd-abcd-abcd-abcdefabcdef", "deadbeef-1234-4321-8888-123456789012",
+    "550e8400-e29b-41d4-a716-446655440000",
     "id_12345678901234567890", "/reset/abc123", "code=1",
   ])
   func secretLikeFragmentsStillNeedReview(fragment: String) throws {
