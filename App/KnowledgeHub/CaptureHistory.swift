@@ -6,6 +6,7 @@ import Observation
 final class CaptureHistory {
   private(set) var announcement: ResultAnnouncement?
   private let service: InboxService
+  var demo: DemoInbox? { service.demo }
   private(set) var items: [QueueEntry] = []
   private(set) var retrying: Set<UUID> = []
   private(set) var failed = false
@@ -39,7 +40,7 @@ final class CaptureHistory {
     let fresh = await reload(session)
     guard !Task.isCancelled else { return }
     if let outcome = fresh?.first(where: { $0.id == id })?.presentedOutcome {
-      announcement = ResultAnnouncement(save: outcome)
+      announcement = ResultAnnouncement(save: outcome, demo: demo != nil)
     } else if failed {
       announcement = ResultAnnouncement(text: "Couldn’t update history")
     }
@@ -53,17 +54,23 @@ final class CaptureHistory {
     return removed
   }
 
-  func clear(_ session: SaveSession) async {
+  // Snapshot at confirmation time. A share can finish while the dialog is open.
+  var savedIDs: [UUID] { items.filter { $0.state == .saved }.map(\.id) }
+
+  func clear(_ ids: [UUID], session: SaveSession, onDiscard: (UUID) -> Void = { _ in }) async {
     guard !clearing else { return }
     clearing = true
     defer { clearing = false }
-    let receipts = items.filter { $0.state == .saved }
-    if let current = receipts.first(where: { $0.id == session.note?.id }) {
+    if let current = items.first(where: { $0.id == session.note?.id }), ids.contains(current.id) {
       session.reconcile(current)
     }
     do {
-      try await service.clearCompleted(receipts.map(\.id))
+      try await service.clearCompleted(ids)
+      if demo != nil, let id = session.note?.id, ids.contains(id) { onDiscard(id) }
       await reload(session)
-    } catch { failed = true }
+    } catch {
+      await reload(session)
+      failed = true
+    }
   }
 }

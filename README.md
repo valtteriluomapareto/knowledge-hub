@@ -46,6 +46,20 @@ setup in Uplink and share the item again. Uplink checks for a destination
 before importing a shared file. If the Keychain is locked, unlock your
 iPhone and tap **Try again**.
 
+### Try the local demo
+
+With no repository connected, go to **Connect to GitHub → Setup help → Try demo**
+and confirm **Start demo**. Leave the token field empty. Use sample content.
+Both the app and share sheet show a demo label and save on this iPhone.
+**History → View Markdown** shows the generated note. Paths illustrate where
+the files would go in a repository. The demo never sends captures to GitHub.
+
+In Settings, turn on **Simulate offline**, save a note, then turn it off and
+close Settings to finish saving. Demo mode survives relaunch. Its large-file
+switch lasts only for the current app run. **Settings → End demo** deletes
+all demo captures and files, including queued items. Earlier GitHub captures
+stay separate and demo notes cannot migrate to a live repository.
+
 ## Markdown notes
 
 Uplink sends captures directly to GitHub. Each save creates a Markdown file

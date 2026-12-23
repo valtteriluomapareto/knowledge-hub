@@ -5,9 +5,13 @@ import UniformTypeIdentifiers
 
 struct AttachmentPicker: ViewModifier {
   static let largeFilesKey = "allowLargeAttachments"
-  @AppStorage(AttachmentPicker.largeFilesKey) private var allowLarge = false
+  @AppStorage(AttachmentPicker.largeFilesKey) private var allowLargeLiveFiles = false
+  private var allowLarge: Bool {
+    editor.service.demo == nil ? allowLargeLiveFiles : allowLargeDemoFiles
+  }
   let editor: CaptureEditor
   @Binding var showingSources: Bool
+  var allowLargeDemoFiles = false
   @State private var photos = false
   @State private var files = false
   @State private var failure: CaptureFailure?

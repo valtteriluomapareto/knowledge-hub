@@ -13,6 +13,7 @@ struct CaptureView: View {
   private enum Field { case text, comment }
   @FocusState private var editing: Field?
 
+  private var demo: Bool { editor.service.demo != nil }
   private var sharing: Bool { close != nil }
   private var queueOnly: Bool { sharing && editor.draft.attachment?.info.requiresApp == true }
   private var saving: Bool { editor.session.state == .saving }
@@ -40,6 +41,11 @@ struct CaptureView: View {
           SheetHeader(
             title: editing == nil || typeSize.isAccessibilitySize ? nil : title, action: leave)
         }
+        if demo {
+          Label("Demo · On this iPhone only", systemImage: "iphone")
+            .font(.footnote.weight(.semibold)).foregroundStyle(Hub.warning)
+            .padding(.vertical, 7).frame(maxWidth: .infinity).background(Hub.warning.opacity(0.08))
+        }
         HubPage {
           if let review = editor.linkReview {
             reviewLinks(review)
@@ -61,7 +67,9 @@ struct CaptureView: View {
                   UploadStatusButton(summary: editor.uploads, openHistory: history)
                     .padding(.bottom, editing == nil ? 22 : 16)
                 }
-                if !sharing, saving, let file = editor.draft.attachment, file.info.requiresApp {
+                if !demo, !sharing, saving, let file = editor.draft.attachment,
+                  file.info.requiresApp
+                {
                   largeUpload(file)
                 } else {
                   compose(compact: compact)
@@ -74,6 +82,7 @@ struct CaptureView: View {
                   }.padding(.top, 16)
                 }
               case .finished(.saved): receipt
+              case .finished(let outcome) where demo: demoRecovery(queued: outcome == .queued)
               case .finished(.conflict): conflict
               case .finished(let outcome): recovery(outcome)
               }
@@ -247,8 +256,12 @@ struct CaptureView: View {
           }
         }.hubPanel()
         if queueOnly {
-          Label("Open Uplink after queuing to upload the file.", systemImage: "clock")
-            .font(.subheadline).foregroundStyle(Hub.warning)
+          Label(
+            demo
+              ? "Open Uplink to finish saving this file locally."
+              : "Open Uplink after queuing to upload the file.", systemImage: "clock"
+          )
+          .font(.subheadline).foregroundStyle(Hub.warning)
         }
       }
       if let source = editor.draft.sourceURL {
@@ -258,7 +271,9 @@ struct CaptureView: View {
       }
       field(.comment, text: $editor.draft.comment, compact: compact)
       if editor.readError {
-        Text(CaptureFailure.keychain.message).font(.subheadline)
+        Text(
+          demo ? "This demo inbox is unavailable. Reopen Uplink." : CaptureFailure.keychain.message
+        ).font(.subheadline)
       } else if sharing && editor.destination == nil {
         Text(
           "Open Uplink to connect a private repository, then share again. Closing will discard your changes."
@@ -326,7 +341,9 @@ struct CaptureView: View {
       Label("Review private link details", systemImage: "lock.shield")
         .font(.title2.bold()).accessibilityAddTraits(.isHeader)
       Text(
-        "This link may grant access. GitHub keeps saved details in its history. Removing them may stop the link from working."
+        demo
+          ? "This link may grant access. Removing private details may stop the link from working."
+          : "This link may grant access. GitHub keeps saved details in its history. Removing them may stop the link from working."
       )
       .foregroundStyle(Hub.muted)
       VStack(alignment: .leading, spacing: 8) {
@@ -351,7 +368,9 @@ struct CaptureView: View {
   @ViewBuilder private var saveAction: some View {
     if editor.destination != nil {
       MainAction(
-        title: saving ? "Saving…" : queueOnly ? "Queue on iPhone" : "Save to GitHub",
+        title: saving
+          ? "Saving…"
+          : queueOnly ? "Queue on iPhone" : demo ? "Save to demo inbox" : "Save to GitHub",
         icon: "square.and.arrow.down", busy: saving
       ) {
         editing = nil
@@ -381,7 +400,9 @@ struct CaptureView: View {
         .font(.subheadline).foregroundStyle(Hub.muted).lineLimit(1...5)
       if editor.draft.text != url.absoluteString {
         HubRule()
-        Text("Original source included in GitHub note").font(.footnote.weight(.semibold))
+        Text(
+          demo ? "Original source included in demo note" : "Original source included in GitHub note"
+        ).font(.footnote.weight(.semibold))
         let source = Text(verbatim: url.absoluteString).font(.footnote).foregroundStyle(Hub.muted)
         if editor.offersCopy {
           source.textSelection(.enabled)
@@ -417,12 +438,30 @@ struct CaptureView: View {
       Image(systemName: "checkmark.circle")
         .font(.largeTitle).foregroundStyle(Hub.success)
         .frame(width: 82, height: 82).background(Hub.panel, in: Circle())
-      Text("Saved to GitHub")
+      Text(demo ? "Saved to demo inbox" : "Saved to GitHub")
         .font(.title.bold()).accessibilityAddTraits(.isHeader)
       if let repo = editor.destination {
         Label("\(repo.displayName) · \(repo.branch) / inbox", systemImage: "lock")
           .font(.subheadline).foregroundStyle(Hub.muted)
       }
+    }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+    Spacer(minLength: 24)
+    MainAction(title: sharing ? "Done" : "New capture", action: finish)
+  }
+
+  @ViewBuilder private func demoRecovery(queued: Bool) -> some View {
+    Spacer(minLength: 20)
+    VStack(spacing: 16) {
+      Image(systemName: queued ? "clock" : "exclamationmark.circle")
+        .font(.largeTitle).foregroundStyle(Hub.warning)
+      Text(queued ? "Queued in demo inbox" : "Can’t confirm demo save")
+        .font(.title.bold()).accessibilityAddTraits(.isHeader)
+      Text(
+        queued
+          ? "Open Uplink and make sure Simulate offline is off in demo settings. Check History for the saved note."
+          : "Check demo History in Uplink before saving this capture again."
+      )
+      .foregroundStyle(Hub.muted)
     }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
     Spacer(minLength: 24)
     MainAction(title: sharing ? "Done" : "New capture", action: finish)

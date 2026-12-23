@@ -100,38 +100,42 @@ and obtain approval for the [privacy policy](https://valtteriluomapareto.github.
 before removing its draft label. Compare both pages to the shipped behavior
 and the App Privacy answers.
 
-## Prepare reviewer access privately
+## Prepare reviewer access
 
-Use a dedicated private repository with an initial README and synthetic data.
-Grant a fine-grained GitHub token access to that repository alone, with Contents
-read and write. Confirm the repository has no personal data, sensitive workflows
-or production integrations. Treat every file as writable. Test from a clean
-installation and allow enough time for review. Provide the credential only in
-the private App Review information in App Store Connect. Keep it out of public
-issues, screenshots, logs and this repository. Revoke it after review.
+[Guideline 2.1(a)](https://developer.apple.com/app-store/review/guidelines/#app-completeness)
+requires prior Apple approval to substitute a built-in demo for an account due
+to security obligations. Confirm that approval before relying on this route.
+Explain that a GitHub token grants write access to an entire repository and
+that the demo cannot exercise GitHub authentication, permissions or remote
+commits. Ask Apple about additional evidence or access if required. Keep
+credentials out of review notes, issue trackers, screenshots and logs.
 
 ### Suggested notes for App Review
 
-Uplink saves Markdown files directly to a private GitHub repository. The
-provided review credential connects to an isolated repository. You do not
-need to create a GitHub account or enter a personal token.
+Uplink saves Markdown files directly to a private GitHub repository. The local
+demo uses the same capture editor, Markdown formatting, file import, share
+extension and queue. A local inbox substitutes for GitHub, so the demo makes
+no remote commits. No account or token is needed to try it.
 
-1. Tap **Connect to GitHub**, paste the supplied token and tap **Continue**.
-   Confirm the review repository and default branch. Tap **Connect**, then **Done**.
+1. With no repository connected, tap **Connect to GitHub**, leave the token
+   field empty and expand **Setup help**. Tap **Try demo → Start demo**.
+   The demo label appears in the app and share extension.
 2. Enter `https://example.org/` and add the comment “Read again tomorrow”.
-   Tap **Save to GitHub**. Check the saved receipt and its path in **History**.
-3. In Files, share a small sample document. Select **Uplink** from the share
-   sheet, using **More** if needed. Add a comment and save. For a 2 MB file,
-   choose **Queue on iPhone** and open Uplink to finish the upload. The share
-   sheet queues files over 1 MB through 10 MB.
-4. To try offline recovery, turn off connectivity, save a short note and
-   check that History shows it as queued. Restore connectivity and reopen
-   Uplink. Check that the item becomes saved.
+   Tap **Save to demo inbox**. Open **History** (clock) and tap **View Markdown**.
+3. In Files, share a sample document with **Uplink**, using **More** if needed.
+   Add a comment and save. For a 2 MB file, tap **Queue on iPhone** and open
+   Uplink to finish the local save. Check the attachment path in History.
+4. In Settings, enable **Simulate offline**. Close Settings, tap **New capture**
+   if needed and save a short note. Check the queued entry in History. Disable
+   **Simulate offline**, close Settings and check that the note becomes saved.
+5. Choose **Settings → End demo → Delete and end demo** to erase the local
+   demo inbox and return to setup.
 
 ### Maintainer checks
 
-Before submission, verify the sample note, comment and attachment in the
-review repository. Check the signed archive and both target versions, privacy
+Test the walkthrough from a disconnected installation, including relaunch,
+the system share sheet and deletion. Separately verify live saves in your own
+private test repository. Check the signed archive and both target versions, privacy
 manifests, export compliance and installation on an iPhone. The selected build
 must be the exact tested **TestFlight and App Store** archive. Record its number
 and source commit. An internal-only archive is ineligible. Check the final

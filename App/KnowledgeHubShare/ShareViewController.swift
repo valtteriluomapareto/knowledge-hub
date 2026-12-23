@@ -5,6 +5,7 @@ final class ShareViewController: UIViewController {
   private var loading: Task<Void, Never>?
   private var completed = false
   private var editor: CaptureEditor?
+  private var service: InboxService?
 
   override func viewDidLoad() {
     super.viewDidLoad()
@@ -30,20 +31,25 @@ final class ShareViewController: UIViewController {
     loading?.cancel()
     loading = Task { [weak self, weak host] in
       let draft: Capture
+      let service: InboxService
       do {
+        service = try self?.service ?? InboxService.current()
+        self?.service = service
         draft = try await ShareInput.sharedCapture(
-          providers, fallback: items.lazy.compactMap { $0.attributedContentText?.string }.first)
+          providers, fallback: items.lazy.compactMap { $0.attributedContentText?.string }.first,
+          service: service)
       } catch {
         guard !Task.isCancelled, self?.completed == false else { return }
         host?.rootView = ShareSheet(
-          error: error as? CaptureFailure ?? .invalidAttachment, close: close,
+          demo: self?.service?.demo != nil, error: error as? CaptureFailure ?? .invalidAttachment,
+          close: close,
           retry: { [weak self, weak host] in
             if let host { self?.load(host) }
           })
         return
       }
       guard !Task.isCancelled, let self, !completed else { return }
-      let editor = CaptureEditor(draft: draft)
+      let editor = CaptureEditor(draft: draft, service: service)
       self.editor = editor
       await editor.refresh()
       guard !Task.isCancelled, !completed else { return }
@@ -81,6 +87,7 @@ final class ShareViewController: UIViewController {
 private struct ShareSheet: View {
   @AccessibilityFocusState private var focusError: Bool
   var editor: CaptureEditor?
+  var demo = false
   var error: CaptureFailure?
   let close: () -> Void
   var retry: (() -> Void)?
@@ -105,7 +112,7 @@ private struct ShareSheet: View {
             protectDismissal(protect)
           }
       } else {
-        SheetHeader(action: close)
+        SheetHeader(title: demo ? "Demo · On this iPhone" : nil, action: close)
         if let error {
           HubPage {
             Image(systemName: "xmark.circle").font(.title).foregroundStyle(Hub.error).padding(
@@ -114,7 +121,9 @@ private struct ShareSheet: View {
               .vertical, 16)
             Text(
               error == .attachmentTooLarge
-                ? "The share sheet accepts up to 10 MB. For files up to 40 MB, enable Allow large attachments in Uplink Settings and use the paperclip in the app."
+                ? demo
+                  ? "Choose a file up to 10 MB in the share sheet."
+                  : "The share sheet accepts up to 10 MB. For files up to 40 MB, enable Allow large attachments in Uplink Settings and use the paperclip in the app."
                 : error == .unconfigured
                   ? "Open Uplink and connect a private repository. Then share this item again."
                   : error.message

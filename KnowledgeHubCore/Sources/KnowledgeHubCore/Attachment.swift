@@ -165,7 +165,7 @@ extension CaptureQueue {
       try locked {
         if url.pathExtension == "blob" {
           do {
-            guard try read(id).state == .saved else { return }
+            guard try read(id).state == .saved, demoRoot == nil else { return }
           } catch CocoaError.fileReadNoSuchFile {
             // The extension exited before creating a record.
           } catch { return }

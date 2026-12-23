@@ -103,6 +103,16 @@ final class RepositorySetup {
     page = repository == nil ? .token : .connected
   }
 
+  func startDemo() async throws -> InboxService {
+    guard !committing, repository == nil, page == .token else {
+      throw CaptureFailure.destinationChanged
+    }
+    committing = true
+    defer { committing = false }
+    dismiss()
+    return try await service.startDemo()
+  }
+
   private func endAttempt() {
     announcement = nil
     checkID = nil

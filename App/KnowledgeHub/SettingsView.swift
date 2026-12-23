@@ -10,9 +10,14 @@ struct SettingsView: View {
   @State private var confirmDisconnect = false
   @State private var instructions = false
 
+  private let enterDemo: ((InboxService) -> Void)?
   private let intent: SettingsIntent
 
-  init(setup: RepositorySetup, intent: SettingsIntent = .open) {
+  init(
+    setup: RepositorySetup, intent: SettingsIntent = .open,
+    enterDemo: ((InboxService) -> Void)? = nil
+  ) {
+    self.enterDemo = enterDemo
     self.intent = intent
     _setup = State(initialValue: setup)
   }
@@ -131,13 +136,18 @@ struct SettingsView: View {
       "Contents read and write access applies to the whole repository, including files outside inbox/."
     )
     HubRule().padding(.top, 16)
-    DisclosureGroup("How to create a token", isExpanded: $instructions) {
+    DisclosureGroup(
+      enterDemo == nil ? "How to create a token" : "Setup help", isExpanded: $instructions
+    ) {
       VStack(alignment: .leading, spacing: 10) {
         Text(
           "Choose the repository owner and select only your private notes repository. Under Repository permissions, set Contents to Read and write. Generate the token and paste it here."
         )
         if let url = URL(string: "https://github.com/settings/personal-access-tokens/new") {
           Link("Create token on GitHub ↗", destination: url).fontWeight(.semibold)
+        }
+        if let enterDemo, setup.repository == nil {
+          DemoEntry(setup: setup, enter: enterDemo)
         }
       }.font(.subheadline).padding(.vertical, 10)
     }.font(.headline).padding(.vertical, 20)
