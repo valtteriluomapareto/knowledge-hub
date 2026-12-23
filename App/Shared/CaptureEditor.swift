@@ -1,6 +1,8 @@
 import Foundation
 import KnowledgeHubCore
 import Observation
+import UIKit
+import UniformTypeIdentifiers
 
 @MainActor @Observable
 final class CaptureEditor {
@@ -49,13 +51,27 @@ final class CaptureEditor {
   }
 
   var offersCopy: Bool {
-    guard draft.attachment == nil else { return false }
+    guard draft.attachment == nil, linkReview == nil else { return false }
     switch session.state {
     case .ready where session.lastError != nil, .finished(.failed), .finished(.unconfirmed),
       .finished(.conflict):
       return (try? draft.validateLinkCredentials()) != nil
     default: return false
     }
+  }
+
+  // Let iOS expire only this item. A timer could clear a later copy from another app.
+  static func recoveryOptions(at now: Date) -> [UIPasteboard.OptionsKey: Any] {
+    [.localOnly: true, .expirationDate: now.addingTimeInterval(120)]
+  }
+
+  func copyMarkdown(to pasteboard: UIPasteboard) -> Bool {
+    guard offersCopy else { return false }
+    let text = draft.markdown
+    guard !text.isEmpty else { return false }
+    pasteboard.setItems(
+      [[UTType.utf8PlainText.identifier: text]], options: Self.recoveryOptions(at: Date()))
+    return true
   }
 
   func beginPicking() -> UUID {

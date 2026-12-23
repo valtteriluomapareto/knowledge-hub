@@ -171,8 +171,12 @@ file. If a conflict persists, retry manually after repairing the file.
 
 During recovery, the editor may offer **Copy Markdown** for text and links.
 It copies the visible body and comment without the extra link brackets.
-If you edited the body, paste the copy somewhere safe before copying the
-original URL separately.
+Paste it on this iPhone within two minutes. If you edited the body, copy
+the displayed source URL separately after pasting. Text you select and copy
+yourself uses the normal system clipboard.
+
+Uplink covers its window in the app switcher. When sharing from another
+app, that app controls its own preview.
 
 ### Connection problems
 
