@@ -13,7 +13,7 @@
   <a href="https://valtteriluomapareto.github.io/uplink/">Website</a> ·
   <a href="https://valtteriluomapareto.github.io/uplink/setup/">Setup guide</a> ·
   <a href="https://valtteriluomapareto.github.io/uplink/support/">Support</a> ·
-  <a href="https://valtteriluomapareto.github.io/uplink/privacy/">Privacy policy (draft)</a> ·
+  <a href="https://valtteriluomapareto.github.io/uplink/privacy/">Privacy policy</a> ·
   <a href="CONTRIBUTING.md">Contributing</a>
 </p>
 

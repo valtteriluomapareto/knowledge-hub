@@ -95,10 +95,10 @@ checksum changes together. These controls cannot judge the content of a screen.
 Confirm the name and subtitle in App Store Connect before publication.
 The proposed name is **Uplink – Knowledge Capture** and the subtitle is
 **Save links, files and notes**. Keep the existing app record and bundle IDs.
-Check the [support contact](https://valtteriluomapareto.github.io/uplink/support/)
-and obtain approval for the [privacy policy](https://valtteriluomapareto.github.io/uplink/privacy/)
-before removing its draft label. Compare both pages to the shipped behavior
-and the App Privacy answers.
+Compare the [support page](https://valtteriluomapareto.github.io/uplink/support/)
+and [privacy policy](https://valtteriluomapareto.github.io/uplink/privacy/) to
+the shipped behavior and the App Privacy answers. The publisher approves any
+change to the policy.
 
 ## Prepare reviewer access
 

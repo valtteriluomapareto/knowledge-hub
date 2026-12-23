@@ -153,7 +153,6 @@ nav a {
 	display: none;
 }
 [aria-current]::before,
-.draft::before,
 .availability i {
 	content: '';
 	width: 8px;
@@ -181,7 +180,6 @@ footer .row + .row {
 }
 .mono,
 .step,
-.draft,
 .kicker,
 .index,
 .note figcaption {
@@ -383,9 +381,6 @@ dd {
 .policy aside h2 {
 	font-size: 1.625rem;
 	margin-top: 10px;
-}
-.policy .draft {
-	margin-bottom: 34px;
 }
 .policy article section + section,
 .topics section + section {
@@ -770,7 +765,6 @@ details p {
 	.mono,
 	.kicker,
 	.index,
-	.draft,
 	.step,
 	.note figcaption {
 		font-size: 0.72rem;
@@ -812,9 +806,6 @@ details p {
 	.policy aside h2,
 	.help h3 {
 		font-size: 1.375rem;
-	}
-	.policy .draft {
-		margin-bottom: 22px;
 	}
 	.guide .split {
 		padding-top: 28px;

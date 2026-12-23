@@ -24,8 +24,11 @@ for (const path of [...pages, '404.html']) {
 		html.includes('rel="canonical" href="' + url + '"'),
 		'Canonical for ' + path,
 	);
-	if (path === 'privacy/' || path === '404.html')
-		assert.match(html, /name="robots" content="noindex/);
+	assert.equal(
+		/name="robots" content="noindex/.test(html),
+		path === '404.html',
+		'Unexpected indexing for ' + path,
+	);
 	assert.ok(
 		html.includes('href="' + base + '"'),
 		'Missing home link on ' + path,
@@ -60,10 +63,9 @@ for (const name of readdirSync('dist/_astro').filter((name) =>
 }
 const sitemap = read('sitemap-0.xml');
 for (const page of pages)
-	assert.equal(
+	assert.ok(
 		sitemap.includes(host + base + page + '</loc>'),
-		page !== 'privacy/',
-		'Unexpected sitemap for ' + page,
+		'Missing from sitemap: ' + page,
 	);
 assert.ok(!sitemap.includes('/404'));
 console.log(

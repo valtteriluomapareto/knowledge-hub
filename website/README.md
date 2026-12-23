@@ -21,6 +21,6 @@ The default address is https://valtteriluomapareto.github.io/uplink/. GitHub Act
 
 ## Release checklist
 
-- Review `src/pages/privacy.astro` with the publisher, including data practices, support email handling, retention and the effective date. It is visibly a draft and still publicly accessible if deployed. When approved, update the draft label, remove the page’s noindex flag and sitemap exclusion, and adjust the corresponding assertions in `scripts/check-site.mjs`.
+- When data practices or support email handling change, update `src/pages/privacy.astro` and get the publisher’s approval before merging. Merging to main publishes the page.
 - Once the app is available, set the repository variable `PUBLIC_APP_STORE_URL` to the verified App Store URL and rerun Deploy Website on main. Without it, the site displays a coming-soon message.
 - Check the setup and recovery instructions against the released app. Verify support email, GitHub links, keyboard navigation and narrow-screen layout before launch.
