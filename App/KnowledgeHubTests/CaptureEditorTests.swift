@@ -1,6 +1,7 @@
 import Foundation
 @testable import KnowledgeHubCore
 import Testing
+import UIKit
 @testable import KnowledgeHub
 
 @MainActor
@@ -272,6 +273,43 @@ extension CaptureEditorTests {
     #expect(try queue.entries().count == 1)
   }
 
+  @Test func editedLinkRecoveryCopiesOnlyVisibleMarkdown() async throws {
+    let source = try #require(URL(string: "https://example.org/notes?token=synthetic"))
+    let editor = CaptureEditor(
+      draft: Capture(text: source.absoluteString, comment: "    Keep this", sourceURL: source),
+      service: InboxService(
+        keychain: LinkAccount(repository: repo), queue: nil, fromExtension: true))
+    await editor.refresh()
+    editor.draft.text = "    Edited body"
+    let board = UIPasteboard.withUniqueName()
+    defer { UIPasteboard.remove(withName: board.name) }
+    board.string = "Previous"
+    #expect(!editor.copyMarkdown(to: board))
+    await editor.save()
+    let review = try #require(editor.linkReview)
+    #expect(!editor.copyMarkdown(to: board))
+    await editor.resolve(review, remove: true)
+    #expect(editor.session.lastError == .storage)
+    #expect(editor.draft.sourceURL?.absoluteString == "https://example.org/notes")
+    let notice = try #require(editor.session.announcement)
+    #expect(notice.take(ifVisible: true) == CaptureFailure.storage.inlineMessage)
+    #expect(notice.take(ifVisible: true) == nil)
+    #expect(board.string == "Previous")
+    #expect(editor.copyMarkdown(to: board))
+    #expect(board.string == "    Edited body\n\n    Keep this")
+    // A previous storage error must not enable copying a new link during review.
+    editor.draft.text = "https://example.org/next?token=sample"
+    await editor.save()
+    #expect(editor.linkReview != nil)
+    #expect(!editor.copyMarkdown(to: board))
+    #expect(board.string == "    Edited body\n\n    Keep this")
+
+    let now = Date(timeIntervalSince1970: 1000)
+    let options = CaptureEditor.recoveryOptions(at: now)
+    #expect(options[.localOnly] as? Bool == true)
+    #expect(options[.expirationDate] as? Date == now.addingTimeInterval(120))
+  }
+
   @Test func credentialedInputNeverEnablesRecoveryCopy() async throws {
     let service = InboxService(
       keychain: LinkAccount(repository: repo),
@@ -325,6 +363,8 @@ extension CaptureEditorTests {
     await editor.refresh()
     #expect(FileManager.default.fileExists(atPath: file.url.path))
     editor.draft.comment = "A note"
+    editor.session.reject(.storage)
+    #expect(!editor.offersCopy)
     if enqueue {
       await editor.save()
       #expect(editor.session.state == .finished(.queued))

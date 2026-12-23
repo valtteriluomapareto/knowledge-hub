@@ -99,7 +99,9 @@ struct RoundButton: View {
       Image(systemName: icon).font(.system(size: 16))
         .foregroundStyle(enabled ? Hub.ink : Hub.muted)
         .frame(width: 44, height: 44).background(enabled ? Hub.panel : Hub.disabled, in: Circle())
-    }.accessibilityLabel(title)
+    }
+    .accessibilityLabel(title)
+    .accessibilityShowsLargeContentViewer { Label(title, systemImage: icon) }
   }
 }
 
@@ -191,7 +193,7 @@ extension CaptureFailure {
     case .keychain: "Can’t access Keychain. Unlock your iPhone and try again."
     case .unsafeDestination: "This repository is no longer available as a private destination."
     case .destinationChanged:
-      "The repository or branch changed. Reconnect the original destination to resume."
+      "The repository or its default branch changed. In Settings, use Change repository to choose the original, even if it has a new name."
     case .offline: "Check your internet connection and try again."
     case .rateLimited: "GitHub is limiting requests. Try again later."
     case .unavailable: "Check that GitHub and the repository are available, then try again."

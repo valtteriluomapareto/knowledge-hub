@@ -382,21 +382,32 @@ struct CaptureView: View {
       if editor.draft.text != url.absoluteString {
         HubRule()
         Text("Original source included in GitHub note").font(.footnote.weight(.semibold))
-        Text(verbatim: url.absoluteString).font(.footnote).foregroundStyle(Hub.muted)
+        let source = Text(verbatim: url.absoluteString).font(.footnote).foregroundStyle(Hub.muted)
+        if editor.offersCopy {
+          source.textSelection(.enabled)
+          sourceCopyHint
+        } else {
+          source
+        }
       }
     }.hubPanel()
+  }
+
+  private var sourceCopyHint: some View {
+    Text("Copy Markdown includes your edits and comment. Copy the original source separately.")
+      .font(.footnote).foregroundStyle(Hub.muted)
   }
 
   @ViewBuilder private var copyButton: some View {
     if editor.offersCopy {
       Button {
-        UIPasteboard.general.string = editor.draft.markdown
-        copied = true
+        copied = editor.copyMarkdown(to: .general)
       } label: {
         Text(copied ? "Copied" : "Copy Markdown")
           .font(.headline).frame(maxWidth: .infinity, minHeight: 56)
           .background(Hub.panel, in: RoundedRectangle(cornerRadius: 12))
       }.disabled(editor.draft.markdown.isEmpty)
+        .accessibilityHint("Available on this iPhone for two minutes.")
     }
   }
 
@@ -439,8 +450,9 @@ struct CaptureView: View {
       }
       if let note = editor.session.note {
         VStack(alignment: .leading, spacing: 6) {
-          Text(verbatim: "\(note.repository.displayName) · \(note.repository.branch)")
-            .font(.headline)
+          if let repo = editor.destination {
+            Text(verbatim: "\(repo.displayName) · \(repo.branch)").font(.headline)
+          }
           HubRule()
           if let attachment = note.attachment?.info {
             Text("Attachment").font(.footnote)
@@ -485,10 +497,7 @@ struct CaptureView: View {
         Text(verbatim: url.absoluteString).font(.subheadline).foregroundStyle(Hub.muted)
           .textSelection(.enabled)
         if editor.draft.text != url.absoluteString {
-          Text(
-            "Copy Markdown includes your edits and comment. Copy the original source separately."
-          )
-          .font(.footnote).foregroundStyle(Hub.muted)
+          sourceCopyHint
         }
         HubRule()
       }
@@ -600,7 +609,7 @@ private struct AttachmentLabel: View {
     let info = file.info
     HStack(spacing: 12) {
       Image(systemName: info.kind == .file || info.kind == .pdf ? "doc.text" : "photo")
-        .font(.title2).frame(width: 28)
+        .font(.title2).fixedSize().frame(minWidth: 28).accessibilityHidden(true)
       VStack(alignment: .leading, spacing: 4) {
         Text(verbatim: file.displayName).font(.headline).lineLimit(2).truncationMode(.middle)
         Text(

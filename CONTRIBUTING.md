@@ -237,6 +237,26 @@ and verify the body and comment have one blank line between them. Closing the
 extension should return to the host app. The automated bundle test checks
 registration and versions without driving the share sheet.
 
+Use synthetic data on a signed iPhone. Check the app switcher with an unsaved
+draft, History, Settings, a revealed test token and the file or photo picker.
+Switch apps, lock and unlock. Confirm the preview hides Uplink content, the
+draft and upload state survive, and the token returns masked. Inspect the
+sharing app separately. Uplink cannot cover another app’s window.
+
+Edit a shared URL, remove private parameters in review and simulate a local
+queue failure. Expect one actionable VoiceOver announcement and a selectable
+cleaned source. Copy Markdown should paste only the visible body and comment,
+including code indentation. Paste locally, check that Universal Clipboard does
+not offer it on a second device, and verify expiry after two minutes. Repeat
+with a new copy from another app before expiry. The newer item must survive.
+
+Check Settings and attachment rows at default, largest standard and largest
+accessibility text sizes in both appearances. Confirm clear space between
+symbols and labels. See the [Settings](docs/images/settings-large-text.png) and
+[attachment](docs/images/attachment-large-text.png) examples at the largest size.
+At accessibility sizes hold each round toolbar control
+to check its large content viewer and confirm its VoiceOver label.
+
 Queue a large file from Share. In Uplink, verify that the upload count opens
 History during the transfer and disappears after confirmation. Mix waiting and
 paused captures and check the attention count takes priority. Test while typing
@@ -363,8 +383,14 @@ payloads survive. Include the sensitive-link preview and a failed local save.
 Queue a file offline, disconnect and relaunch. Check that History remains
 reachable. Reconnect to a different repository and confirm no capture moves.
 Reconnect to the original destination and verify eligible retries resume. Try
-Keep and Discard on an unsent capture. Confirm active, uncertain and partial
-uploads have no discard option and remote files remain unchanged.
+Keep and Discard on an unsent capture. Repeat after a refused write, a conflict and
+an unconfirmed save, and confirm the stronger warning names the path to check.
+Active uploads and conflict checks have no discard option. Remote files stay unchanged.
+
+Rename the test repository with a capture queued, then rename its default branch.
+Confirm each pause points to Change repository, and that choosing the repository
+again delivers one copy to the new name and branch. Repeat with an unconfirmed note
+after switching the default to another existing branch. Expect no second copy.
 
 On a small display at accessibility text sizes, scroll through a long History,
 Settings and the repository picker. Close or Back should stay visible at the
@@ -396,7 +422,8 @@ rejected token, confirm the app opens Update token and the share sheet offers
 Done with instructions to return to Uplink. Check that offline, rate-limited,
 missing-repository and deferred large-file receipts each explain the next step.
 Before switching repositories, verify the pending count and original branches.
-After switching, the existing capture must keep the original destination and path.
+After switching to a different repository, the existing capture must keep the original
+destination and path.
 
 ### Attachment acceptance on a signed iPhone
 
