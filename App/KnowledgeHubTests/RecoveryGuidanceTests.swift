@@ -155,3 +155,63 @@ struct RecoveryGuidanceTests {
     #expect(try queue.entry(note.id).reason == .repositoryNotFound)
   }
 }
+
+extension RecoveryGuidanceTests {
+  private static let moved = Repository(id: 1, fullName: "example/field-notes", branch: "main")
+
+  @Test func renamedRepositoryExplainsReconnecting() {
+    let renamed = RecoveryGuidance(
+      outcome: .failed(.destinationChanged), reason: .destinationChanged, repository: repo,
+      connected: repo, sharing: false)
+    #expect(renamed.action == .settings(.changeRepository))
+    #expect(renamed.detail.contains("renamed"))
+    // Reconnected under its new name. The next step is about access, not the old name.
+    let denied = RecoveryGuidance(
+      outcome: .failed(.accessDenied), reason: .accessDenied, repository: repo,
+      connected: Self.moved, sharing: false)
+    #expect(denied.action == .settings(.updateToken))
+  }
+
+  @Test(arguments: [false, true])
+  func receiptKeepsTheRepositoryThatWasUsed(manual: Bool) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let store = RecoveryAccount()
+    let client = GitHubClient { request in
+      let path = request.url?.path ?? ""
+      let root = "/repos/example/field-notes"
+      guard path.hasPrefix(root) else { return .init(status: 301, data: Data()) }
+      if path == root {
+        let record =
+          #"{"id":1,"full_name":"example/field-notes","private":true,"visibility":"private","default_branch":"main"}"#
+        return .init(status: 200, data: Data(record.utf8))
+      }
+      guard request.httpMethod == "PUT" else { return .init(status: 404, data: Data()) }
+      let file = path.dropFirst((root + "/contents/").count)
+      let sha = String(repeating: "a", count: 40)
+      let receipt = #"{"content":{"path":"\#(file)"},"commit":{"sha":"\#(sha)"}}"#
+      return .init(status: 201, data: Data(receipt.utf8))
+    }
+    let service = InboxService(keychain: store, client: client, queue: queue)
+    let editor = CaptureEditor(draft: Capture(text: "Example"), service: service)
+    await editor.refresh()
+    await editor.save()
+    #expect(editor.session.state == .finished(.failed(.destinationChanged)))
+    #expect(editor.destination == repo)
+
+    try await store.store(GitHubAccount(repository: Self.moved, token: "fixture")) {}
+    await editor.refresh()
+    if manual {
+      await editor.session.retry()
+    } else {
+      await editor.resumeUploads(onActivation: true)
+    }
+    guard case .finished(.saved) = editor.session.state else {
+      Issue.record("Expected the capture to follow the renamed repository")
+      return
+    }
+    #expect(editor.destination == Self.moved)
+    try await store.store(GitHubAccount(repository: other, token: "fixture")) {}
+    await editor.refresh()
+    #expect(editor.destination == Self.moved)
+  }
+}

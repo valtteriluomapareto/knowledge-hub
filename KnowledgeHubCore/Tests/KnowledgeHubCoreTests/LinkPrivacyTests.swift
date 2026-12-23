@@ -90,4 +90,27 @@ struct LinkPrivacyTests {
       try Capture(text: "Edited", sourceURL: source).cleaningSensitiveLinks()
     }
   }
+
+  @Test(arguments: [
+    "Early_life_and_education", "browser_compatibility", "step-2-install-the-dependencies",
+    "issuecomment-1234567890", "Käyttöönotto_ja_asetukset", "code", "authorization",
+    "verify-the-signature", "creating-a-personal-access-token",
+  ])
+  func readableAnchorsNeedNoReview(fragment: String) throws {
+    let link = try #require(URL(string: "https://example.org/guide#" + fragment))
+    #expect(try Capture(text: link.absoluteString).cleaningSensitiveLinks() == nil)
+  }
+
+  @Test(arguments: [
+    "id_ABCDEFGHIJKLMNOPQRSTUVWX", "sk-proj-AbCdEfGhIjKlMnOpQrStUv",
+    "ghp_abcdefghijklmnopqrstuvwxyzabcdefghij", "team-1234567890-abcdefghijklmnop",
+    "eyJhbGciOi-eyJzdWIiOi-abcdefgh", "eyJhbGciOi.eyJzdWIiOi.abcdefgh",
+    "ABCDE-12345-FGHIJ-67890-KLMNO", "123456-789012-345678-901234",
+    "deadbeef-1234-4321-8888-123456789012", "550e8400-e29b-41d4-a716-446655440000",
+    "id_12345678901234567890", "/reset/abc123", "code=1",
+  ])
+  func secretLikeFragmentsStillNeedReview(fragment: String) throws {
+    let draft = Capture(text: "https://example.org/#" + fragment)
+    #expect(try draft.cleaningSensitiveLinks()?.text == "https://example.org/")
+  }
 }

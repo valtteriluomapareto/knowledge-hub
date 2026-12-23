@@ -363,8 +363,14 @@ payloads survive. Include the sensitive-link preview and a failed local save.
 Queue a file offline, disconnect and relaunch. Check that History remains
 reachable. Reconnect to a different repository and confirm no capture moves.
 Reconnect to the original destination and verify eligible retries resume. Try
-Keep and Discard on an unsent capture. Confirm active, uncertain and partial
-uploads have no discard option and remote files remain unchanged.
+Keep and Discard on an unsent capture. Repeat after a refused write, a conflict and
+an unconfirmed save, and confirm the stronger warning names the path to check.
+Active uploads and conflict checks have no discard option. Remote files stay unchanged.
+
+Rename the test repository with a capture queued, then rename its default branch.
+Confirm each pause points to Change repository, and that choosing the repository
+again delivers one copy to the new name and branch. Repeat with an unconfirmed note
+after switching the default to another existing branch. Expect no second copy.
 
 On a small display at accessibility text sizes, scroll through a long History,
 Settings and the repository picker. Close or Back should stay visible at the
@@ -396,7 +402,8 @@ rejected token, confirm the app opens Update token and the share sheet offers
 Done with instructions to return to Uplink. Check that offline, rate-limited,
 missing-repository and deferred large-file receipts each explain the next step.
 Before switching repositories, verify the pending count and original branches.
-After switching, the existing capture must keep the original destination and path.
+After switching to a different repository, the existing capture must keep the original
+destination and path.
 
 ### Attachment acceptance on a signed iPhone
 

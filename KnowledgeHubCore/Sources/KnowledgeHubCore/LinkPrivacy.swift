@@ -81,10 +81,24 @@ extension Capture {
       || key.hasPrefix("xamz") || key.hasPrefix("xgoog")
   }
 
+  /// A heading can end in a word like token. Only fields and routes carry parameter names.
+  private static func hasSensitiveField(_ fragment: String) -> Bool {
+    fragment.contains { "=?&/".contains($0) }
+      && fragment.split { "?&/".contains($0) }.contains(where: sensitive)
+  }
+
   private static func isOpaqueFragment(_ fragment: String) -> Bool {
     guard fragment.count >= 20, !fragment.contains(where: \.isWhitespace) else { return false }
     // A lowercase, hyphenated section heading is usually a plain document anchor.
-    return !(fragment.contains("-") && fragment.allSatisfy { $0 == "-" || $0.isLowercase })
+    if fragment.contains("-"), fragment.allSatisfy({ $0 == "-" || $0.isLowercase }) { return false }
+    // So are short words with at most one number, such as Early_life or issuecomment-123.
+    let parts = fragment.split { "-_".contains($0) }
+    let numbers = parts.count { $0.allSatisfy(\.isNumber) }
+    let words = parts.count { part in
+      part.first?.isLetter == true && part.dropFirst().allSatisfy { $0.isLetter && !$0.isUppercase }
+    }
+    return parts.count < 2 || numbers > 1 || words + numbers < parts.count
+      || parts.contains { $0.count > 15 }
   }
 
   private static func cleaned(_ url: URL) throws -> URL? {
@@ -102,8 +116,7 @@ extension Capture {
       }
     }
     if let fragment = parts.fragment,
-      fragment.split(whereSeparator: { "?&/".contains($0) }).contains(where: sensitive)
-        || isOpaqueFragment(fragment)
+      hasSensitiveField(fragment) || isOpaqueFragment(fragment)
     {
       parts.fragment = nil
       changed = true

@@ -14,6 +14,9 @@ final class SaveSession {
   private(set) var state = State.ready
   private(set) var checkingConflict = false
   private(set) var note: InboxNote?
+  private var delivered: Repository?
+  /// The queue record can follow a renamed repository. The submitted note cannot.
+  var destination: Repository? { delivered ?? note?.repository }
   private(set) var lastError: CaptureFailure?
   private let submit: Submit
   private let readEntry: ((UUID) async throws -> QueueEntry)?
@@ -64,6 +67,7 @@ final class SaveSession {
 
   private func apply(_ entry: QueueEntry) {
     lastError = entry.reason
+    delivered = entry.repository
     if let outcome = entry.presentedOutcome { state = .finished(outcome) }
   }
 
@@ -111,6 +115,7 @@ final class SaveSession {
     // The durable entry carries the reason and any uncertainty together.
     // Read one entry before showing a result, including in the share extension.
     if case .saved = result {
+      if let entry = try? await readEntry?(note.id) { delivered = entry.repository }
       state = .finished(result)
       return
     }

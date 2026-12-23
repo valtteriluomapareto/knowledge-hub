@@ -439,8 +439,9 @@ struct CaptureView: View {
       }
       if let note = editor.session.note {
         VStack(alignment: .leading, spacing: 6) {
-          Text(verbatim: "\(note.repository.displayName) · \(note.repository.branch)")
-            .font(.headline)
+          if let repo = editor.destination {
+            Text(verbatim: "\(repo.displayName) · \(repo.branch)").font(.headline)
+          }
           HubRule()
           if let attachment = note.attachment?.info {
             Text("Attachment").font(.footnote)

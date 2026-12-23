@@ -81,7 +81,9 @@ Some formats download when you follow the link.
 
 Uplink rejects standalone HTTP and HTTPS links that include a username or
 password. If a link contains a common token, signature, access code or potentially
-private fragment, Uplink previews the link with those details removed.
+private fragment, Uplink previews the link with those details removed. Readable
+section anchors such as `#browser_compatibility` pass without review. Long ones
+with acronyms, dots, long words or several numbers may still ask.
 
 Review both the edited text and the shared source. You can remove the details,
 explicitly keep the original or cancel to keep editing. Removing details can
@@ -157,7 +159,7 @@ branch and path.
 | --- | --- |
 | **Couldn’t save** | Keep the editor open. Check the reason, available storage and connection. Tap **Try again** if offered. |
 | **Queued** | Open Uplink while online and keep your iPhone unlocked. |
-| **Upload paused** | Reconnect the original private repository and branch. Retry from History. |
+| **Upload paused** | Reconnect the original private repository, even if it has a new name or default branch. Retry from History. |
 | **Save unconfirmed** | The note or attachment may already be on GitHub. Restore access and tap **Check and retry**. |
 | **File conflict** | Automatic retries stop. Move the conflicting file aside on GitHub or restore its matching contents. Tap **Check and retry** in the editor or History. |
 | **Saved** | GitHub confirmed the write or Uplink verified an exact match. Open the recorded path on GitHub. |
@@ -182,10 +184,15 @@ In Settings, **Saved destination** shows the repository configured on this iPhon
 Tap **Check connection** to verify its ID, private visibility and default branch
 with GitHub. This check does not write a file or establish write access.
 
-Switching repositories leaves pending captures at their original destination.
+Switching to a different repository leaves pending captures with their original one.
 Settings shows pending counts and destinations before you switch and warns if
-it can’t read a record. Reconnecting to the original repository and branch
-can resume eligible uploads automatically.
+it can’t read a record. Reconnecting to the original repository can resume
+eligible uploads automatically.
+
+If you rename the repository or its default branch on GitHub, saves pause until
+you choose it again under **Settings → Change repository**. Pending captures then
+follow the same repository to its new name and branch. If an earlier attempt may
+have reached the old branch, Uplink checks there first to avoid a second copy.
 
 ### What stays on your iPhone
 
@@ -198,10 +205,10 @@ containing the ID, time and destination.
   Revoke the token separately on GitHub. An in-flight request may finish.
   Uplink checks the destination and token before each follow-up request,
   including verification reads.
-- **Discard from iPhone** stops retries and deletes one unsent note and its
-  local attachment after confirmation. It’s unavailable for active, conflicted,
-  partially uploaded or uncertain captures, including older records where
-  Uplink can’t rule out an upload.
+- **Discard from iPhone** stops retries and deletes one unsaved note and its
+  local attachment after confirmation. If Uplink can’t rule out an upload, it
+  warns that this may be your only copy and shows the path to check first.
+  It’s unavailable during an active upload or conflict check.
 - **Clear completed history** removes only local receipts for saved captures.
 
 None of these actions deletes files on GitHub. Deleting the app can remove

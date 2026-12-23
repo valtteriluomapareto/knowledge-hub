@@ -608,7 +608,7 @@ extension QueueTests {
     let pending = try InboxNote(capture: capture, repository: repo)
     try queue.enqueue(pending)
     let selected = try queue.entry(pending.id)
-    #expect(selected.canDiscard)
+    #expect(selected.isUnsent)
     let rival = CaptureQueue(directory: directory)
     let claim = try #require(try rival.claim(pending.id, now: Date()))
     #expect(try queue.discard(selected) == .blocked)
@@ -633,7 +633,7 @@ extension QueueTests {
     #expect(try queue.discard(oldSelection) == .blocked)
     let next = try #require(try queue.claim(pending.id, now: Date()))
     #expect(try queue.finish(next, outcome: .failed(.authentication)))
-    #expect(try !queue.entry(pending.id).canDiscard)
+    #expect(try !queue.entry(pending.id).isUnsent)
     var legacy = try queue.read(pending.id)
     legacy.remotePossible = nil
     try queue.write(legacy)
@@ -700,7 +700,7 @@ extension QueueTests {
     let transport = Stub([])
     _ = await queue.deliver(pending.id, client: transport.client) { nil }
     let entry = try queue.entry(pending.id)
-    #expect(entry.canDiscard)
+    #expect(entry.isUnsent)
     #expect(await transport.requests.isEmpty)
     #expect(try queue.discard(entry) == .removed)
   }
@@ -777,5 +777,56 @@ extension QueueTests {
     let outage = Stub([(503, "")])
     #expect(await queue.deliver(draft.id, client: outage.client) { account } == .queued)
     #expect(try queue.entry(draft.id).reason == .unavailable)
+  }
+}
+
+extension QueueTests {
+  enum Stalled: CaseIterable { case refused, rejected, conflicted, unconfirmed }
+
+  @Test(arguments: Stalled.allCases)
+  func stalledCaptureCanBeDiscarded(kind: Stalled) async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let replies: [(Int, String)] =
+      switch kind {
+      case .refused: [(403, "")]
+      case .rejected: [(422, ""), (404, "")]
+      case .conflicted: [(409, ""), (200, readback(draft, bytes: Data("other".utf8)))]
+      case .unconfirmed: [(0, ""), (0, "")]
+      }
+    let stub = Stub([(200, privateRepo)] + replies)
+    _ = await queue.deliver(draft.id, client: stub.client) { account }
+    #expect(await stub.replies.isEmpty)
+    #expect(try queue.discard(queue.entry(draft.id)) == .removed)
+    #expect(try queue.entries().isEmpty)
+  }
+
+  @Test func activeUploadBlocksAWarnedDiscard() throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let first = try #require(try queue.claim(draft.id, now: Date()))
+    #expect(try queue.finish(first, outcome: .unconfirmed))
+    let selected = try queue.entry(draft.id)
+    _ = try #require(try queue.claim(draft.id, now: Date()))
+    #expect(try queue.discard(selected) == .blocked)
+    #expect(try queue.read(draft.id).bytes == draft.bytes)
+  }
+
+  @Test func onlyALiveConflictCheckBlocksDiscard() async throws {
+    defer { try? FileManager.default.removeItem(at: directory) }
+    let draft = try note()
+    try queue.enqueue(draft)
+    let first = try #require(try queue.claim(draft.id, now: Date()))
+    #expect(try queue.finish(first, outcome: .conflict))
+    let crashed = try #require(try queue.claim(draft.id, now: .distantPast))
+    let selected = try queue.entry(draft.id)
+    _ = try #require(try queue.claim(draft.id, now: Date()))
+    #expect(try queue.discard(selected) == .blocked)
+    try queue.write(crashed)
+    #expect(try queue.discard(selected) == .removed)
+    #expect(throws: (any Error).self) { try queue.finish(crashed, outcome: .unconfirmed) }
+    #expect(try queue.entries().isEmpty)
   }
 }

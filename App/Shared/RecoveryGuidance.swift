@@ -26,6 +26,9 @@ struct RecoveryGuidance {
   ) {
     let next: Action
     let instructions: String
+    let sameRepository = connected?.id == repository.id
+    let reconnect =
+      "Reconnect \(repository.displayName) on the \(repository.branch) branch in Uplink to resume this capture."
     switch reason {
     case .authentication:
       title = "GitHub rejected your token"
@@ -47,7 +50,9 @@ struct RecoveryGuidance {
     case .destinationChanged:
       title = "Your destination changed"
       instructions =
-        "Reconnect \(repository.displayName) on the \(repository.branch) branch in Uplink to resume this capture. It won’t move to the new destination."
+        sameRepository
+        ? "\(repository.displayName) may have been renamed, or its default branch may no longer be \(repository.branch). In Uplink, open Settings → Change repository and choose it again to resume this capture."
+        : reconnect + " It won’t move to a different repository."
       next = .settings(.changeRepository)
     case .unconfigured:
       title = "Connect to GitHub"
@@ -117,12 +122,10 @@ struct RecoveryGuidance {
         ? instructions
         : [instructions, "Open Uplink → History to check this upload."].filter { !$0.isEmpty }
           .joined(separator: " ")
-    } else if !sharing, connected != repository, case .settings = next {
+    } else if !sharing, !sameRepository, case .settings = next {
       // The retry delay may outlive a Settings change. Never verify the new repository
       // or suggest replacing its token to recover work at a previous destination.
       action = .settings(connected == nil ? .connect : .changeRepository)
-      let reconnect =
-        "Reconnect \(repository.displayName) on the \(repository.branch) branch to resume this capture."
       detail =
         reason == .repositoryNotFound
         ? "GitHub returned 404. Your token may lack access. " + reconnect : reconnect
