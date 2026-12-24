@@ -8,17 +8,25 @@ const base = '/' + repo + '/';
 const host = 'https://' + owner.toLowerCase() + '.github.io';
 const read = (file) => readFileSync('dist/' + file, 'utf8');
 const pages = ['', 'setup/', 'support/', 'privacy/'];
+const store =
+	process.env.PUBLIC_APP_STORE_URL ||
+	'https://apps.apple.com/app/uplink-knowledge-capture/id6850194492';
+assert.equal(new URL(store).origin, 'https://apps.apple.com');
+const storeLink = 'href="' + store.replaceAll('&', '&amp;') + '"';
 for (const path of [...pages, '404.html']) {
 	const html = read(path === '404.html' ? path : path + 'index.html');
 	const url = host + base + path;
-	const store = process.env.PUBLIC_APP_STORE_URL;
-	if (store) {
-		assert.equal(new URL(store).origin, 'https://apps.apple.com');
+	const footer = html.slice(html.indexOf('<footer'));
+	assert.ok(footer.includes(storeLink), 'Missing footer store link on ' + path);
+	assert.ok(
+		footer.includes('href="https://github.com/valtteriluomapareto/uplink"'),
+		'Missing repository link on ' + path,
+	);
+	if (!path)
 		assert.ok(
-			html.includes('href="' + store.replaceAll('&', '&amp;') + '"'),
-			'Missing store link on ' + path,
+			html.split('</main>')[0].includes(storeLink),
+			'Missing homepage store link',
 		);
-	} else assert.doesNotMatch(html, /href="https:\/\/apps\.apple\.com/);
 
 	assert.ok(
 		html.includes('rel="canonical" href="' + url + '"'),
