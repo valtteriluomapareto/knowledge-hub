@@ -10,6 +10,7 @@
 </p>
 
 <p align="center">
+  <a href="https://apps.apple.com/app/uplink-knowledge-capture/id6850194492">App Store</a> ·
   <a href="https://valtteriluomapareto.github.io/uplink/">Website</a> ·
   <a href="https://valtteriluomapareto.github.io/uplink/setup/">Setup guide</a> ·
   <a href="https://valtteriluomapareto.github.io/uplink/support/">Support</a> ·
@@ -26,9 +27,8 @@
 
 ## Try it
 
-1. **Run Uplink.** Open [App/KnowledgeHub.xcodeproj](App/KnowledgeHub.xcodeproj)
-   in Xcode. Run the **KnowledgeHub** scheme on an iPhone simulator with iOS 18
-   or later. For a physical iPhone, see [signing and App Groups](CONTRIBUTING.md#github-capture-integration).
+1. **[Download Uplink from the App Store](https://apps.apple.com/app/uplink-knowledge-capture/id6850194492)**
+   on an iPhone running iOS 18 or later.
 2. **Prepare a private repository** just for notes. It needs a writable default
    branch and a first commit. A README is enough.
 3. **[Create an expiring fine-grained token](https://valtteriluomapareto.github.io/uplink/setup/)**
@@ -242,6 +242,10 @@ pending captures.
 | [App/Shared](App/Shared) | Shared editor, save session and Keychain integration |
 | [App/KnowledgeHubTests](App/KnowledgeHubTests) | Hosted simulator tests for setup, capture and packaging |
 | [website](website/README.md) | Astro website, local development and GitHub Pages deployment |
+
+To run from source, open [App/KnowledgeHub.xcodeproj](App/KnowledgeHub.xcodeproj)
+in Xcode and run the **KnowledgeHub** scheme on an iPhone simulator with iOS 18
+or later. For a physical iPhone, see [signing and App Groups](CONTRIBUTING.md#github-capture-integration).
 
 Run `scripts/verify.sh quick` for the core package or `scripts/verify.sh full`
 for the app and extension. See [Contributing](CONTRIBUTING.md) for prerequisites,

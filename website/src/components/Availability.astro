@@ -2,15 +2,4 @@
 import { storeURL } from '../site';
 ---
 
-{
-	storeURL ? (
-		<a class="button" href={storeURL}>
-			View on the App Store ↗
-		</a>
-	) : (
-		<span class="availability">
-			<i aria-hidden="true" />
-			Coming to the App Store
-		</span>
-	)
-}
+<a class="button" href={storeURL}>Download on the App Store</a>

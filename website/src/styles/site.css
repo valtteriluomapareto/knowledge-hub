@@ -152,8 +152,7 @@ nav a {
 #menu {
 	display: none;
 }
-[aria-current]::before,
-.availability i {
+[aria-current]::before {
 	content: '';
 	width: 8px;
 	height: 8px;
@@ -217,8 +216,7 @@ code,
 	width: 62px;
 	height: 10px;
 }
-.button,
-.availability {
+.button {
 	padding: 0 24px;
 	min-height: 56px;
 	background: var(--ink);
@@ -229,13 +227,6 @@ code,
 	justify-content: center;
 	text-align: center;
 	line-height: 1.25;
-}
-.availability {
-	font-size: 1rem;
-	font-weight: 560;
-}
-.availability i {
-	flex: none;
 }
 .button:hover {
 	background: #414449;
@@ -746,6 +737,8 @@ details p {
 		gap: 24px;
 	}
 	footer nav {
+		display: grid;
+		grid-template-columns: repeat(2, 1fr);
 		width: 100%;
 	}
 	footer nav a {
@@ -842,13 +835,9 @@ details p {
 		gap: 14px;
 		justify-content: space-between;
 	}
-	.button,
-	.availability {
+	.button {
 		padding: 0 16px;
 		min-height: 50px;
-	}
-	.availability {
-		font-size: 0.88rem;
 	}
 	.hero {
 		padding: 40px 0 46px;

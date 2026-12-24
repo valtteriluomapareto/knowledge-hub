@@ -22,5 +22,5 @@ The default address is https://valtteriluomapareto.github.io/uplink/. GitHub Act
 ## Release checklist
 
 - When data practices or support email handling change, update `src/pages/privacy.astro` and get the publisher’s approval before merging. Merging to main publishes the page.
-- Once the app is available, set the repository variable `PUBLIC_APP_STORE_URL` to the verified App Store URL and rerun Deploy Website on main. Without it, the site displays a coming-soon message.
+- The App Store button defaults to the Uplink listing in `src/site.ts`. To override it, set the repository variable `PUBLIC_APP_STORE_URL` and rerun Deploy Website on main.
 - Check the setup and recovery instructions against the released app. Verify support email, GitHub links, keyboard navigation and narrow-screen layout before launch.
