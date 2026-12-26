@@ -129,10 +129,23 @@ or plain text, use **Choose from Files** to attach the original.
 The 40 MB option is off by default. Turning it off leaves previously accepted
 files available for upload and retry. The share sheet always has a 10 MB limit.
 
-Keep Uplink open and the iPhone unlocked. A 40 MB upload needs about 53 MB of
-temporary space in addition to the local file. Uploading and verifying it
-transfers about 93 MB before retries. Large files increase repository size,
-and repository rules may set a lower limit.
+A 40 MB upload needs about 53 MB of temporary space in addition to the local
+file. Uploading and verifying it transfers about 93 MB before retries. Large
+files increase repository size, and repository rules may set a lower limit.
+
+### Background uploads
+
+You can switch apps during an upload. On **iOS 26 or later**, when the system
+grants extended background time, a Live Activity shows progress and the number
+of captures saved. It omits filenames, text and destination details. Cancelling
+the activity stops the current attempt. Unfinished captures stay on this iPhone
+and can retry automatically. To stop retries, discard the capture from History.
+
+On iOS 18, or when extended time is unavailable, iOS allows only a short time
+to finish in the background. Keep your iPhone unlocked so Uplink can verify
+files and read the Keychain. Locking your iPhone, force-quitting Uplink or
+running out of background time can interrupt uploads. Unlock and reopen Uplink
+to resume, then check History for **Saved**.
 
 ## Offline saves
 
@@ -152,8 +165,8 @@ a queued capture without discarding it.
 <summary>When uploads resume</summary>
 
 Uplink retries temporary failures while active. Opening Settings or leaving
-the app pauses new uploads. The current transfer can finish, although iOS may
-suspend the app. Going online alone won’t wake a closed app.
+the app pauses new queue scans. The current transfer can continue in the
+background. Going online alone won’t wake a closed app.
 
 Reopening Uplink or closing Settings respects the next retry time. After a
 GitHub rate limit, Uplink waits a minute before retrying. An interrupted

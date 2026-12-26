@@ -24,6 +24,10 @@ struct ShareExtensionTests {
     let plugIns = try #require(app.builtInPlugInsURL)
     let share = try #require(Bundle(url: plugIns.appending(path: "KnowledgeHubShare.appex")))
     let identifier = try #require(app.bundleIdentifier)
+    let permitted = app.infoDictionary?["BGTaskSchedulerPermittedIdentifiers"] as? [String]
+    #expect(permitted?.contains(identifier + ".upload.*") == true)
+    let modes = app.infoDictionary?["UIBackgroundModes"] as? [String]
+    #expect(modes?.contains("processing") == true)
     #expect(share.bundleIdentifier == identifier + ".share")
     for key in ["CFBundleVersion", "CFBundleShortVersionString"] {
       let value = try #require(app.infoDictionary?[key] as? String)

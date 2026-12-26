@@ -2,6 +2,8 @@ import SwiftUI
 
 @main
 struct KnowledgeHubApp: App {
+  init() { UploadActivity.shared.register() }
+
   private let previewPrivacy = PreviewPrivacy()
 
   #if DEBUG && targetEnvironment(simulator)

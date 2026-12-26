@@ -349,7 +349,9 @@ recovery-only Copy Markdown. Only the app manages repository setup.
 - The app and extension enqueue the immutable payload before upload. A short lock
   protects atomic record changes. An expiring owner ID guards each upload. After a
   restart or lost acknowledgement, check the original file before any new create.
-  No background URL session is used. Keep the app open and unlocked for retries.
+  The app uses continued processing on iOS 26 and finite background time on iOS 18.
+  Keep redirect blocking and the per-request Keychain checks on the existing sessions.
+  The share extension never schedules background tasks.
 - The app rechecks repository ID, private visibility and default branch before writes.
   It cannot guard against changes made by the repository owner after the check.
   A note including metadata may use up to 1,000,000 UTF-8 bytes for inline verification.
@@ -434,6 +436,12 @@ and that files over 1 MB can save directly from the app. Share one JPEG, PNG and
 HEIC from Photos and a PDF from Files, each with and without a comment. Compare
 the bytes with the representation the provider returned. Follow the Markdown link
 from GitHub and Obsidian. Try the same filename twice and check for distinct paths.
+
+On iOS 26, switch apps during a file upload. Check that the system Live Activity
+shows progress without private details, then ends on completion. Cancel a second
+run from the Live Activity and check History for recoverable work. Repeat with
+the device locked, a network interruption, background expiration and iOS 18.
+Verify reopening does not create duplicates or restart a completed activity.
 
 With no account configured, share a 10 MB file and check that setup appears
 without importing the file. Try a link with an image preview and confirm the URL

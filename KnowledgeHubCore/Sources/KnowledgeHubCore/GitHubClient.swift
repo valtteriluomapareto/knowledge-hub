@@ -1,6 +1,24 @@
 import Foundation
 
 private final class BlockRedirects: NSObject, URLSessionTaskDelegate {
+  private let progress: (@Sendable (Int) -> Void)?
+
+  init(progress: (@Sendable (Int) -> Void)? = nil) {
+    self.progress = progress
+  }
+
+  func urlSession(
+    _ session: URLSession, task: URLSessionTask, didSendBodyData bytesSent: Int64,
+    totalBytesSent: Int64, totalBytesExpectedToSend: Int64
+  ) {
+    guard totalBytesExpectedToSend > 0 else { return }
+    // Base64 accounts for roughly 4/7 of the round trip. Reserve the rest for verification.
+    let percent = totalBytesSent * 56 / totalBytesExpectedToSend
+    if percent > (totalBytesSent - bytesSent) * 56 / totalBytesExpectedToSend {
+      progress?(Int(percent))
+    }
+  }
+
   func urlSession(
     _ session: URLSession, task: URLSessionTask,
     willPerformHTTPRedirection response: HTTPURLResponse,
@@ -60,10 +78,18 @@ public struct GitHubClient: Sendable {
 
   typealias Transport = @Sendable (URLRequest) async throws -> Response
   private enum Transfer: Sendable {
-    case upload(URL)
-    case verify(AttachmentInfo)
+    case upload(URL, (@Sendable (Int) -> Void)?)
+    case verify(AttachmentInfo, (@Sendable (Int) -> Void)?)
   }
   private let transport: @Sendable (URLRequest, Transfer?) async throws -> Response
+
+  private var progress: (@Sendable (Int) -> Void)?
+
+  public func reportingProgress(_ report: @escaping @Sendable (Int) -> Void) -> Self {
+    var copy = self
+    copy.progress = report
+    return copy
+  }
 
   private var authorize: (@Sendable (Bool) async throws -> Void)?
 
@@ -86,9 +112,9 @@ public struct GitHubClient: Sendable {
   init(send: @escaping Transport) {
     self.transport = { request, transfer in
       var request = request
-      if case .upload(let file) = transfer { request.httpBody = try Data(contentsOf: file) }
+      if case .upload(let file, _) = transfer { request.httpBody = try Data(contentsOf: file) }
       var reply = try await send(request)
-      if case .verify(let info) = transfer, reply.status == 200 {
+      if case .verify(let info, _) = transfer, reply.status == 200 {
         reply.verified = info.matches(reply.data)
       }
       return reply
@@ -127,17 +153,17 @@ public struct GitHubClient: Sendable {
       let response: URLResponse
       var verified: Bool?
       switch transfer {
-      case .verify(let info):
+      case .verify(let info, let progress):
         let (bytes, metadata) = try await transfers.bytes(for: request, delegate: BlockRedirects())
         defer { bytes.task.cancel() }
         response = metadata
         data = Data()
         if (metadata as? HTTPURLResponse)?.statusCode == 200 {
-          verified = try await info.matchesStream(bytes)
+          verified = try await info.matchesStream(bytes, progress: progress)
         }
-      case .upload(let file):
+      case .upload(let file, let progress):
         (data, response) = try await transfers.upload(
-          for: request, fromFile: file, delegate: BlockRedirects())
+          for: request, fromFile: file, delegate: BlockRedirects(progress: progress))
       case nil:
         (data, response) = try await session.data(for: request, delegate: BlockRedirects())
       }
@@ -385,7 +411,9 @@ extension GitHubClient {
       for: repository.fullName, token: token, path: "/contents/" + path, branch: repository.branch)
     query.setValue("application/vnd.github.raw+json", forHTTPHeaderField: "Accept")
     try Task.checkCancellation()
-    guard let response = try await send(query, transfer: .verify(info)) else { return .unknown }
+    guard let response = try await send(query, transfer: .verify(info, progress)) else {
+      return .unknown
+    }
     try Task.checkCancellation()
     switch response.status {
     case 200:
@@ -431,7 +459,7 @@ extension GitHubClient {
       defer { try? FileManager.default.removeItem(at: body) }
       _ = try await connect(repository: repository, token: token)
       try Task.checkCancellation()
-      response = try await send(put, transfer: .upload(body))
+      response = try await send(put, transfer: .upload(body, progress))
     }
     try Task.checkCancellation()
     if let response, (300..<500).contains(response.status),

@@ -29,7 +29,7 @@ struct UploadSummary {
   var detail: String {
     if attention == 0 && !hasUnreadable {
       guard uploading > 0 else { return "" }
-      return "Keep Uplink open." + (waiting > 0 ? "  \(waiting) waiting" : "")
+      return "Keep your iPhone unlocked." + (waiting > 0 ? "  \(waiting) waiting" : "")
     }
     var parts: [String] = []
     if uploading > 0 { parts.append("\(uploading) uploading") }

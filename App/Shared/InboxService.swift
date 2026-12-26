@@ -177,21 +177,43 @@ actor InboxService {
       do { return try demo.save(id) } catch { return .unconfirmed }
     }
     if let active = uploads[id] { return await active.value }
-    let task = Task { [client, keychain] in
-      await queue.deliver(id, client: client, trigger: trigger) {
-        try await keychain.read()
-      }
-    }
-    uploads[id] = task
-    defer { uploads[id] = nil }
-    // Leaving the foreground stops scheduling. Keep the current queued transfer
-    // registered until it finishes so a returning caller joins the same task.
+    let task = startUpload(id, queue: queue, trigger: trigger, userInitiated: trigger == .manual)
     guard trigger == .manual else { return await task.value }
     return await withTaskCancellationHandler {
       await task.value
     } onCancel: {
       task.cancel()
     }
+  }
+
+  // Register before yielding. Scheduled work survives the scene task going away, and a
+  // foreground scan or History retry joins the original transfer instead of reclaiming it.
+  private func startUpload(
+    _ id: UUID, queue: CaptureQueue, trigger: CaptureQueue.Trigger, userInitiated: Bool
+  ) -> Task<SaveOutcome, Never> {
+    if let active = uploads[id] { return active }
+    let task = Task {
+      defer { uploads[id] = nil }
+      #if UPLINK_APP
+        var client = self.client
+        let live = self === InboxService.shared && !fromExtension
+        if live, let owner = uploads[id] {
+          await UploadActivity.shared.begin(id, userInitiated: userInitiated) { owner.cancel() }
+          client = client.reportingProgress { percent in
+            Task { @MainActor in UploadActivity.shared.update(id, percent: percent) }
+          }
+        }
+      #endif
+      let outcome = await queue.deliver(id, client: client, trigger: trigger) { [keychain] in
+        try await keychain.read()
+      }
+      #if UPLINK_APP
+        if live { await UploadActivity.shared.finish(id, outcome: outcome) }
+      #endif
+      return outcome
+    }
+    uploads[id] = task
+    return task
   }
 
   func entry(_ id: UUID) throws -> QueueEntry {
@@ -263,7 +285,16 @@ actor InboxService {
       }
       if demo == nil { await report(.starting(item.id)) }
       guard !Task.isCancelled else { return }
-      _ = await deliver(item.id, trigger: onActivation ? .activation : .scheduled)
+      let trigger: CaptureQueue.Trigger = onActivation ? .activation : .scheduled
+      if let queue, demo == nil, item.attachment != nil {
+        // Only the first pickup of a file queued by Share can start a Live Activity.
+        let firstPickup =
+          onActivation && item.state == .queued && item.isUnsent && item.reason == nil
+        _ = await startUpload(item.id, queue: queue, trigger: trigger, userInitiated: firstPickup)
+          .value
+      } else {
+        _ = await deliver(item.id, trigger: trigger)
+      }
       do {
         if let latest = try queue?.entry(item.id) { await report(.finished(latest)) }
       } catch CocoaError.fileReadNoSuchFile {
