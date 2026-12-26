@@ -257,7 +257,7 @@ extension RepositorySetupTests {
     try CaptureQueue(directory: folder).enqueue(other)
     await editor.resumeUploads(onActivation: false)
     #expect(editor.uploads.title == "Uploading 1 capture")
-    #expect(editor.uploads.detail == "Keep Uplink open.  1 waiting")
+    #expect(editor.uploads.detail == "Keep your iPhone unlocked.  1 waiting")
     let claimed = try #require(try queue.claim(other.id, now: Date()))
     #expect(try queue.finish(claimed, outcome: .failed(.authentication)))
     await editor.resumeUploads(onActivation: activateWhileBusy)

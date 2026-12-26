@@ -126,11 +126,12 @@ struct TransportTests {
     let sha = String(repeating: "a", count: 40)
     let receipt = #"{"content":{"path":"\#(note.path)"},"commit":{"sha":"\#(sha)"}}"#
     let check = Stub.Reply(body: [Data(metadata.utf8)])
+    let progress = OSAllocatedUnfairLock(initialState: [Int]())
     let client = client([
       check, .init(status: 404), check, .init(status: 201),
       .init(body: chunks, interrupted: download == .interrupted),
       check, .init(status: 201, body: [Data(receipt.utf8)]),
-    ])
+    ]).reportingProgress { percent in progress.withLock { $0.append(percent) } }
     let result = await queue.deliver(note.id, client: client) {
       GitHubAccount(repository: repo, token: "fixture")
     }
@@ -142,6 +143,9 @@ struct TransportTests {
     ]
     switch download {
     case .match:
+      let updates = progress.withLock { $0 }
+      #expect(updates.contains { $0 > 56 })
+      #expect(updates.allSatisfy { $0 < 100 })
       #expect(result == .saved(commit: sha))
       expected += ["GET \(base)", "PUT \(base)/contents/\(note.path)"]
     case .interrupted: #expect(result == .unconfirmed)

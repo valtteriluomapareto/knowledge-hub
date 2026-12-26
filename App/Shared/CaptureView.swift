@@ -232,7 +232,7 @@ struct CaptureView: View {
       VStack(alignment: .leading, spacing: 12) {
         Label("Large file upload", systemImage: "square.and.arrow.up")
           .font(.subheadline.weight(.semibold)).foregroundStyle(Hub.ink)
-        Text("This can take several minutes. Keep Uplink open and your iPhone unlocked.")
+        Text("You can switch apps while uploading. Keep your iPhone unlocked.")
         Text("If the upload stops, reopen Uplink to resume it.")
       }.foregroundStyle(Hub.muted)
     }

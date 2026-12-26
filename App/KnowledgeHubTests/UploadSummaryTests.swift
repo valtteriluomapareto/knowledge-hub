@@ -13,10 +13,10 @@ struct UploadSummaryTests {
     #expect(summary.title == "1 capture waiting")
     summary.update(id, state: .uploading)
     #expect(summary.title == "Uploading 1 capture")
-    #expect(summary.detail == "Keep Uplink open.")
+    #expect(summary.detail == "Keep your iPhone unlocked.")
     summary.update(UUID(), state: .saved)
     summary.update(UUID(), state: .queued)
-    #expect(summary.detail == "Keep Uplink open.  1 waiting")
+    #expect(summary.detail == "Keep your iPhone unlocked.  1 waiting")
     for state in [QueueEntry.State.paused, .failed, .conflicted, .unconfirmed] {
       summary.update(UUID(), state: state)
     }

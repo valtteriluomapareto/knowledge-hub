@@ -138,3 +138,35 @@ struct UploadLifetimeTests {
     }
   }
 }
+
+extension UploadLifetimeTests {
+  @Test func activityTracksVerifiedResultsAndIgnoresLateCallbacks() {
+    var progress = UploadProgress()
+    let first = UUID()
+    let second = UUID()
+    progress.begin(first)
+    progress.begin(second)
+    progress.update(first, percent: 100)
+    progress.update(first, percent: 10)
+    #expect(progress.completed == 99)
+    progress.finish(first, outcome: .saved(commit: nil))
+    progress.update(first, percent: 75)
+    progress.finish(first, outcome: .unconfirmed)
+    #expect(progress.completed == 100)
+    #expect(!progress.finished)
+    progress.update(second, percent: 90)
+    progress.finish(second, outcome: .conflict)
+    #expect(progress.completed == 190)
+    #expect(progress.finished)
+    #expect(progress.saved == 1)
+    #expect(progress.interrupted == 1)
+    #expect(progress.total == 2)
+    #expect(progress.subtitle.contains("Check History"))
+    progress.begin(second)
+    #expect(progress.completed == 190)
+    progress.finish(second, outcome: .saved(commit: nil))
+    #expect(progress.completed == 200)
+    #expect(progress.total == 2)
+    #expect(progress.saved == 2)
+  }
+}

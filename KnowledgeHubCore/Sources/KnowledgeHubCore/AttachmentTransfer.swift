@@ -69,7 +69,9 @@ extension AttachmentInfo {
     }
   }
 
-  func matchesStream<Bytes: AsyncSequence>(_ bytes: Bytes) async throws -> Bool
+  func matchesStream<Bytes: AsyncSequence>(
+    _ bytes: Bytes, progress: (@Sendable (Int) -> Void)? = nil
+  ) async throws -> Bool
   where Bytes.Element == UInt8 {
     var hash = SHA256()
     var buffer = Data()
@@ -82,6 +84,8 @@ extension AttachmentInfo {
       buffer.append(byte)
       if buffer.count == chunk {
         try Task.checkCancellation()
+        let percent = count * 43 / size
+        if percent > (count - chunk) * 43 / size { progress?(56 + percent) }
         hash.update(data: buffer)
         buffer.removeAll(keepingCapacity: true)
       }

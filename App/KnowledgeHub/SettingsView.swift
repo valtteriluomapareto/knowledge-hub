@@ -327,8 +327,10 @@ struct SettingsView: View {
           Text("Allow large attachments").font(.callout.weight(.medium))
           Text("40 MB in Uplink · 10 MB in Share").font(.footnote).foregroundStyle(Hub.muted)
           if allowLarge {
-            Text("Large files use more data and repository space. Keep Uplink open during upload.")
-              .font(.footnote).foregroundStyle(Hub.muted)
+            Text(
+              "Large files use more data and repository space. Keep your iPhone unlocked during upload."
+            )
+            .font(.footnote).foregroundStyle(Hub.muted)
           }
         }
       }.tint(Hub.success).hubPanel(padding: 12)
