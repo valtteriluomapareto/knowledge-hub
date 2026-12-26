@@ -10,7 +10,7 @@ final class CaptureEditor {
   var draft: Capture
   var edited: Bool {
     draft.text != original.text || draft.comment != original.comment
-      || draft.attachment !== original.attachment
+      || !draft.attachments.elementsEqual(original.attachments, by: { $0 === $1 })
   }
   private(set) var session: SaveSession
   private(set) var repository: Repository?
@@ -42,7 +42,7 @@ final class CaptureEditor {
 
   func endShare() {
     session.cancel()
-    draft.attachment?.discardDraft()
+    for file in draft.attachments { file.discardDraft() }
   }
 
   var needsSetup: Bool {
@@ -74,28 +74,33 @@ final class CaptureEditor {
     return true
   }
 
+  @ObservationIgnored var importTask: Task<Void, Never>?
+
   func beginPicking() -> UUID {
+    importTask?.cancel()
     let id = UUID()
     picking = id
     return id
   }
 
-  func finishPicking(_ id: UUID, attachment: StagedAttachment?) {
+  func finishPicking(_ id: UUID, attachments: [StagedAttachment]) {
     guard id == picking else { return }
+    importTask?.cancel()
+    importTask = nil
     picking = nil
-    guard session.state == .ready, let attachment else { return }
-    replaceAttachment(attachment)
+    guard session.state == .ready, !attachments.isEmpty else { return }
+    replaceAttachments(attachments)
   }
 
-  func removeAttachment() {
+  func removeAttachment(_ file: StagedAttachment) {
     guard session.state == .ready else { return }
-    picking = nil
-    replaceAttachment(nil)
+    if let picking { finishPicking(picking, attachments: []) }
+    replaceAttachments(draft.attachments.filter { $0 !== file })
   }
 
-  private func replaceAttachment(_ file: StagedAttachment?) {
+  private func replaceAttachments(_ files: [StagedAttachment]) {
     draft = Capture(
-      text: draft.text, comment: draft.comment, sourceURL: draft.sourceURL, attachment: file)
+      text: draft.text, comment: draft.comment, sourceURL: draft.sourceURL, attachments: files)
   }
 
   init(draft: Capture = Capture(), service: InboxService = .shared) {
@@ -138,7 +143,7 @@ final class CaptureEditor {
 
   func resumeUploads(onActivation: Bool) async {
     await service.resume(
-      onActivation: onActivation, keeping: draft.attachment, report: updateUploads)
+      onActivation: onActivation, keeping: draft.attachments, report: updateUploads)
   }
 
   private func updateUploads(_ update: InboxService.UploadUpdate) {
@@ -150,7 +155,7 @@ final class CaptureEditor {
       summary.hasUnreadable = unreadable
       for item in items {
         summary.update(item.id, state: item.state)
-        if item.id == session.note?.id { session.reconcile(item) }
+        session.reconcile(item)
       }
       uploads = summary
     case .cleared(let id): uploads.update(id, state: .saved)
@@ -176,7 +181,19 @@ final class CaptureEditor {
       session.reject(error as? CaptureFailure ?? .invalidCapture)
       return
     }
-    await session.save(draft, to: repository)
+    await submit(to: repository)
+  }
+
+  private func submit(to repository: Repository) async {
+    guard draft.attachments.count > 1 else {
+      await session.save(draft, to: repository)
+      return
+    }
+    let ids = await session.queueFiles(draft, to: repository, service: service)
+    for id in ids { uploads.update(id, state: .queued) }
+    if session.state == .ready, !ids.isEmpty {
+      replaceAttachments(Array(draft.attachments.dropFirst(ids.count)))
+    }
   }
 
   func resolve(_ review: LinkReview, remove: Bool) async {
@@ -184,14 +201,15 @@ final class CaptureEditor {
     linkReview = nil
     guard !Task.isCancelled, canSave, repository == review.destination,
       draft.text == review.original.text, draft.comment == review.original.comment,
-      draft.sourceURL == review.original.sourceURL, draft.attachment === review.original.attachment
+      draft.sourceURL == review.original.sourceURL,
+      draft.attachments.elementsEqual(review.original.attachments, by: { $0 === $1 })
     else { return }
     if remove { draft = review.clean }
-    await session.save(draft, to: review.destination)
+    await submit(to: review.destination)
   }
 
   func discarded(_ id: UUID) {
-    if session.note?.id == id { startOver() }
+    if session.note?.id == id || session.batchIDs.contains(id) { startOver() }
     uploads.update(id, state: .saved)
   }
 

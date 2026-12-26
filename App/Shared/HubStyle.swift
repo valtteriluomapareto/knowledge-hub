@@ -174,7 +174,7 @@ extension CaptureFailure {
     switch self {
     case .invalidAttachment:
       "Choose a nonempty file that your iPhone can read. You can also share a web link or selected text."
-    case .multipleAttachments: "Select one file at a time and share it again."
+    case .multipleAttachments: "Select up to \(Capture.maximumFiles) files without other items."
     case .attachmentTooLarge: "Choose a file up to 10 MB (10,000,000 bytes)."
     case .missingAttachment:
       "The original file is unavailable. Restore the matching attachment in GitHub, then check again."

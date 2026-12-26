@@ -351,7 +351,7 @@ recovery-only Copy Markdown. Only the app manages repository setup.
   restart or lost acknowledgement, check the original file before any new create.
   The app uses continued processing on iOS 26 and finite background time on iOS 18.
   Keep redirect blocking and the per-request Keychain checks on the existing sessions.
-  The share extension never schedules background tasks.
+  The share extension queues batches for the app and never schedules background tasks.
 - The app rechecks repository ID, private visibility and default branch before writes.
   It cannot guard against changes made by the repository owner after the check.
   A note including metadata may use up to 1,000,000 UTF-8 bytes for inline verification.
@@ -437,7 +437,15 @@ HEIC from Photos and a PDF from Files, each with and without a comment. Compare
 the bytes with the representation the provider returned. Follow the Markdown link
 from GitHub and Obsidian. Try the same filename twice and check for distinct paths.
 
-On iOS 26, switch apps during a file upload. Check that the system Live Activity
+Select three files in each picker and share them together from Files. Check that
+a failed import leaves the old selection unchanged. Remove one file in the app,
+review a sensitive link, then check the same reviewed text on both notes.
+Try 10 files and an over-limit selection. Confirm Share waits for the app.
+Under a slow connection, check that only two files upload at once and that
+discarding a waiting file prevents its upload. Compare bytes and check that
+each completed capture has one note and one asset.
+
+On iOS 26, switch apps after queuing a batch. Check that the system Live Activity
 shows progress without private details, then ends on completion. Cancel a second
 run from the Live Activity and check History for recoverable work. Repeat with
 the device locked, a network interruption, background expiration and iOS 18.
@@ -458,7 +466,7 @@ From Files and the share sheet, try JPEG renamed to .png, PNG renamed to .jpg
 and HEIC renamed to .jpg. Verify the links use .jpg, .png and .heic respectively
 and the bytes are unchanged. A nonempty .png containing unrecognized data
 should save as an ordinary file. Uplink does not check for image corruption.
-Confirm errors for an empty file, a folder, multiple items and full storage.
+Confirm errors for an empty file, a folder, mixed text and files, and full storage.
 Attach a CSV with a BOM, quotes and CRLF, a ZIP, a .txt file and an extensionless
 file through Files and the share sheet. Verify exact bytes after offline recovery,
 a safe ID-based link and no original filename. Confirm selected text remains a

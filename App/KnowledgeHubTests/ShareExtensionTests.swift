@@ -1,4 +1,5 @@
 import Foundation
+import KnowledgeHubCore
 import Testing
 import UIKit
 
@@ -40,8 +41,8 @@ struct ShareExtensionTests {
       config["NSExtensionPrincipalClass"] as? String == "KnowledgeHubShare.ShareViewController")
     let attributes = try #require(config["NSExtensionAttributes"] as? [String: Any])
     let rules = try #require(attributes["NSExtensionActivationRule"] as? [String: Any])
-    #expect(rules["NSExtensionActivationSupportsImageWithMaxCount"] as? Int == 1)
-    #expect(rules["NSExtensionActivationSupportsFileWithMaxCount"] as? Int == 1)
+    #expect(rules["NSExtensionActivationSupportsImageWithMaxCount"] as? Int == Capture.maximumFiles)
+    #expect(rules["NSExtensionActivationSupportsFileWithMaxCount"] as? Int == Capture.maximumFiles)
     #expect(rules["NSExtensionActivationSupportsText"] as? Bool == true)
     #expect(rules["NSExtensionActivationSupportsWebURLWithMaxCount"] as? Int == 1)
   }

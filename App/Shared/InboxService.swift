@@ -170,6 +170,32 @@ actor InboxService {
     return await deliver(note.id)
   }
 
+  /// Keep the committed prefix even if a later file fails. A retry must only see the remainder.
+  func enqueueFiles(_ draft: Capture, to repository: Repository) -> (
+    ids: [UUID], error: CaptureFailure?
+  ) {
+    guard let queue else { return ([], .storage) }
+    let notes: [InboxNote]
+    do { notes = try draft.notes(for: repository) } catch {
+      return ([], error as? CaptureFailure ?? .invalidCapture)
+    }
+    var ids: [UUID] = []
+    for note in notes {
+      do { try queue.enqueue(note) } catch { break }
+      ids.append(note.id)
+    }
+    if !fromExtension {
+      for id in ids {
+        if let demo {
+          _ = try? demo.save(id)
+        } else {
+          _ = startUpload(id, queue: queue, trigger: .scheduled, userInitiated: true)
+        }
+      }
+    }
+    return (ids, ids.count == notes.count ? nil : .storage)
+  }
+
   func deliver(_ id: UUID, trigger: CaptureQueue.Trigger = .manual) async -> SaveOutcome {
     guard let queue else { return .failed(.storage) }
     if let demo {
@@ -204,9 +230,7 @@ actor InboxService {
           }
         }
       #endif
-      let outcome = await queue.deliver(id, client: client, trigger: trigger) { [keychain] in
-        try await keychain.read()
-      }
+      let outcome = await transfer(id, queue: queue, trigger: trigger, client: client)
       #if UPLINK_APP
         if live { await UploadActivity.shared.finish(id, outcome: outcome) }
       #endif
@@ -214,6 +238,28 @@ actor InboxService {
     }
     uploads[id] = task
     return task
+  }
+
+  // Two transfers bound both local Base64 scratch space and competing GitHub commits.
+  // Wait before claiming a record so a backlog never consumes its lease.
+  private var transferring = 0
+  private var waiting: [CheckedContinuation<Void, Never>] = []
+
+  private func transfer(
+    _ id: UUID, queue: CaptureQueue, trigger: CaptureQueue.Trigger, client: GitHubClient
+  ) async -> SaveOutcome {
+    if transferring < 2 {
+      transferring += 1
+    } else {
+      await withCheckedContinuation { waiting.append($0) }
+    }
+    defer {
+      if waiting.isEmpty { transferring -= 1 } else { waiting.removeFirst().resume() }
+    }
+    guard !Task.isCancelled else { return .queued }
+    return await queue.deliver(id, client: client, trigger: trigger) { [keychain] in
+      try await keychain.read()
+    }
   }
 
   func entry(_ id: UUID) throws -> QueueEntry {
@@ -248,14 +294,14 @@ actor InboxService {
 
   /// A foreground activation may restore access. After that, honor bounded retry dates.
   func resume(
-    onActivation: Bool, keeping draft: StagedAttachment? = nil,
+    onActivation: Bool, keeping drafts: [StagedAttachment] = [],
     report: @MainActor @Sendable (UploadUpdate) -> Void = { _ in }
   ) async {
     guard !Task.isCancelled else { return }
     if onActivation {
       pendingActivation = true
       #if UPLINK_APP
-        try? queue?.cleanAbandonedFiles(keeping: draft) { url in
+        try? queue?.cleanAbandonedFiles(keeping: drafts) { url in
           try url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate
         }
       #endif
@@ -264,7 +310,7 @@ actor InboxService {
       await report(.unreadable)
       return
     }
-    // Reserve the entire serial batch before yielding to the UI. Later ticks
+    // Reserve this scan before yielding to the UI. Later ticks
     // refresh counts without joining the transfer or scheduling more work.
     let scan = UploadUpdate.scanned(items, hasUnreadable: unreadable)
     guard !resuming else {
@@ -276,32 +322,45 @@ actor InboxService {
     let onActivation = pendingActivation
     pendingActivation = false
     await report(scan)
-    for item in items.reversed() {
+    let trigger: CaptureQueue.Trigger = onActivation ? .activation : .scheduled
+    var due = items.reversed().filter { item in
+      uploads[item.id] == nil && (item.isDue(at: Date()) || (onActivation && item.state == .paused))
+    }[...]
+    while let item = due.popFirst() {
       guard !Task.isCancelled else { return }
-      switch item.state {
-      case .saved, .conflicted, .failed: continue
-      case .paused: if !onActivation { continue }
-      default: if !item.isDue(at: Date()) { continue }
-      }
-      if demo == nil { await report(.starting(item.id)) }
-      guard !Task.isCancelled else { return }
-      let trigger: CaptureQueue.Trigger = onActivation ? .activation : .scheduled
       if let queue, demo == nil, item.attachment != nil {
-        // Only the first pickup of a file queued by Share can start a Live Activity.
-        let firstPickup =
-          onActivation && item.state == .queued && item.isUnsent && item.reason == nil
-        _ = await startUpload(item.id, queue: queue, trigger: trigger, userInitiated: firstPickup)
-          .value
+        // A selection queued by Share should continue together after the user opens Uplink.
+        var files = [item]
+        while files.count < Capture.maximumFiles, let next = due.first, next.attachment != nil {
+          files.append(due.removeFirst())
+        }
+        let tasks = files.map {
+          startUpload(
+            $0.id, queue: queue, trigger: trigger,
+            userInitiated: onActivation && $0.state == .queued && $0.isUnsent && $0.reason == nil)
+        }
+        for (file, task) in zip(files, tasks) {
+          _ = await task.value
+          await reportResult(file.id, report: report)
+        }
       } else {
+        if demo == nil { await report(.starting(item.id)) }
+        guard !Task.isCancelled else { return }
         _ = await deliver(item.id, trigger: trigger)
+        await reportResult(item.id, report: report)
       }
-      do {
-        if let latest = try queue?.entry(item.id) { await report(.finished(latest)) }
-      } catch CocoaError.fileReadNoSuchFile {
-        await report(.cleared(item.id))
-      } catch {
-        await report(.unreadable)
-      }
+    }
+  }
+
+  private func reportResult(
+    _ id: UUID, report: @MainActor @Sendable (UploadUpdate) -> Void
+  ) async {
+    do {
+      if let latest = try queue?.entry(id) { await report(.finished(latest)) }
+    } catch CocoaError.fileReadNoSuchFile {
+      await report(.cleared(id))
+    } catch {
+      await report(.unreadable)
     }
   }
 }
@@ -309,8 +368,11 @@ actor InboxService {
 extension InboxService {
   func discard(_ selected: QueueEntry) throws -> CaptureQueue.DiscardResult {
     guard let queue else { throw CaptureFailure.storage }
-    guard uploads[selected.id] == nil else { return .blocked }
-    return try queue.discard(selected)
+    // A transfer waiting for a slot has no claim yet. The queue checks the current
+    // owner under its lock, so it can still reject a discard that raced a real upload.
+    let result = try queue.discard(selected)
+    if result != .blocked { uploads[selected.id]?.cancel() }
+    return result
   }
 
   func clearCompleted(_ ids: [UUID]) throws {

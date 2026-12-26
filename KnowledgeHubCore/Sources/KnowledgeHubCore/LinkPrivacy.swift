@@ -42,7 +42,7 @@ extension Capture {
       return nil
     }
     return Capture(
-      text: body, comment: annotation, sourceURL: source, attachment: attachment)
+      text: body, comment: annotation, sourceURL: source, attachments: attachments)
   }
 
   // The source may also appear inside a redirect URL or quoted in edited prose.

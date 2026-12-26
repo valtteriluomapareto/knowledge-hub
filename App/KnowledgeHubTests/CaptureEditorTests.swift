@@ -204,17 +204,17 @@ extension CaptureEditorTests {
     let previous = editor.beginPicking()
     let current = editor.beginPicking()
     let attachment = try await AttachmentPicker.stage(file, queue: queue)
-    editor.finishPicking(current, attachment: attachment)
+    editor.finishPicking(current, attachments: [attachment])
     #expect(editor.draft.attachment === attachment)
     #expect(editor.draft.markdown == "Body\n\nComment")
     let replacement = editor.beginPicking()
     #expect(!editor.canSave)
-    editor.finishPicking(replacement, attachment: nil)
+    editor.finishPicking(replacement, attachments: [])
     #expect(editor.canSave)
     #expect(editor.draft.attachment === attachment)
-    editor.removeAttachment()
-    editor.finishPicking(replacement, attachment: attachment)
-    editor.finishPicking(previous, attachment: attachment)
+    editor.removeAttachment(attachment)
+    editor.finishPicking(replacement, attachments: [attachment])
+    editor.finishPicking(previous, attachments: [attachment])
     #expect(editor.draft.attachment == nil)
     #expect(editor.draft.markdown == "Body\n\nComment")
   }
@@ -507,5 +507,42 @@ extension CaptureEditorTests {
     #expect(editor.session.note?.id == note.id)
     #expect(await server.assetWrites == 1)
     #expect(await server.noteWrites == 1)
+  }
+}
+
+extension CaptureEditorTests {
+  @Test func partialQueueFailureLeavesOnlyUnsavedFilesForRetry() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let queue = CaptureQueue(directory: dir)
+    let url = dir.appending(path: "sample.bin")
+    try Data([1, 2]).write(to: url)
+    let files = try (0..<3).map { _ in try queue.stage(url, as: .file) }
+    let service = InboxService(
+      keychain: LinkAccount(repository: repo), queue: queue, fromExtension: true)
+    let editor = CaptureEditor(
+      draft: Capture(comment: "Same", attachments: files), service: service)
+    await editor.refresh()
+    files[1].discardDraft()
+    await editor.save()
+    #expect(editor.session.state == .ready)
+    #expect(editor.session.lastError == .storage)
+    #expect(editor.draft.attachments.count == 2)
+    #expect(editor.draft.attachments.first === files[1])
+    #expect(editor.draft.comment == "Same")
+    let original = try #require(try queue.entries().first)
+    try Data([1, 2]).write(to: files[1].url)
+    await editor.save()
+    #expect(editor.session.state == .finished(.queued))
+    #expect(try queue.entries().count == 3)
+    #expect(try queue.entry(original.id).state == .queued)
+    for id in editor.session.batchIDs {
+      #expect(editor.session.state == .finished(.queued))
+      let claim = try #require(try queue.claim(id, now: Date()))
+      #expect(try queue.finish(claim, outcome: .saved(commit: nil)))
+      editor.session.reconcile(try queue.entry(id))
+    }
+    #expect(editor.session.state == .finished(.saved(commit: nil)))
   }
 }

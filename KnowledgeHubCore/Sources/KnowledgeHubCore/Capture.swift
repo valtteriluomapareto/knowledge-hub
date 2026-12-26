@@ -5,16 +5,27 @@ public struct Capture: Sendable {
   public var text: String
   public var comment: String
   public let sourceURL: URL?
-  public let attachment: StagedAttachment?
+  public static let maximumFiles = 10
+  public let attachments: [StagedAttachment]
+  public var attachment: StagedAttachment? { attachments.first }
 
   public init(
     text: String = "", comment: String = "", sourceURL: URL? = nil,
     attachment: StagedAttachment? = nil
   ) {
+    self.init(
+      text: text, comment: comment, sourceURL: sourceURL, attachments: attachment.map { [$0] } ?? []
+    )
+  }
+
+  public init(
+    text: String = "", comment: String = "", sourceURL: URL? = nil,
+    attachments: [StagedAttachment]
+  ) {
     self.text = text
     self.comment = comment
     self.sourceURL = sourceURL
-    self.attachment = attachment
+    self.attachments = attachments
   }
 
   /// Copy the visible text without adding the autolink syntax used for storage.

@@ -64,6 +64,7 @@ public struct InboxNote: Sendable {
   public init(capture: Capture, repository: Repository, id: UUID = UUID(), created: Date = Date())
     throws
   {
+    guard capture.attachments.count <= 1 else { throw CaptureFailure.multipleAttachments }
     guard
       capture.attachment != nil
         || !capture.text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
@@ -108,6 +109,17 @@ public struct InboxNote: Sendable {
 }
 
 extension Capture {
+  /// Validate the whole selection before committing any of its independent notes.
+  public func notes(for repository: Repository) throws -> [InboxNote] {
+    guard attachments.count <= Self.maximumFiles else { throw CaptureFailure.multipleAttachments }
+    if attachments.isEmpty { return [try InboxNote(capture: self, repository: repository)] }
+    return try attachments.map { file in
+      try InboxNote(
+        capture: Capture(text: text, comment: comment, sourceURL: sourceURL, attachment: file),
+        repository: repository)
+    }
+  }
+
   public static func isWebURL(_ url: URL) -> Bool {
     guard let scheme = url.scheme?.lowercased(), let host = url.host, !host.isEmpty else {
       return false
