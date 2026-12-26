@@ -23,9 +23,9 @@ struct UploadActivationTests {
         ofItemAtPath: url.path)
     }
     let service = InboxService(queue: queue)
-    await service.resume(onActivation: false, keeping: draft)
+    await service.resume(onActivation: false, keeping: [draft])
     #expect(manager.fileExists(atPath: orphan.path))
-    await service.resume(onActivation: true, keeping: draft)
+    await service.resume(onActivation: true, keeping: [draft])
     #expect(!manager.fileExists(atPath: orphan.path))
     #expect(try Data(contentsOf: draft.url) == bytes)
   }

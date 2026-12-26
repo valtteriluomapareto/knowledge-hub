@@ -15,7 +15,10 @@ struct CaptureView: View {
 
   private var demo: Bool { editor.service.demo != nil }
   private var sharing: Bool { close != nil }
-  private var queueOnly: Bool { sharing && editor.draft.attachment?.info.requiresApp == true }
+  private var batch: Bool { editor.draft.attachments.count > 1 }
+  private var queueOnly: Bool {
+    sharing && (batch || editor.draft.attachment?.info.requiresApp == true)
+  }
   private var saving: Bool { editor.session.state == .saving }
 
   @Environment(\.scenePhase) private var phase
@@ -28,6 +31,7 @@ struct CaptureView: View {
 
   private var title: String {
     if !sharing { return "New capture" }
+    if batch { return "Save files" }
     if editor.draft.attachment != nil { return "Save attachment" }
     return editor.draft.sourceURL == nil ? "Save text" : "Save link"
   }
@@ -67,7 +71,7 @@ struct CaptureView: View {
                   UploadStatusButton(summary: editor.uploads, openHistory: history)
                     .padding(.bottom, editing == nil ? 22 : 16)
                 }
-                if !demo, !sharing, saving, let file = editor.draft.attachment,
+                if !batch, !demo, !sharing, saving, let file = editor.draft.attachment,
                   file.info.requiresApp
                 {
                   largeUpload(file)
@@ -81,6 +85,7 @@ struct CaptureView: View {
                     copyButton
                   }.padding(.top, 16)
                 }
+              case .finished(.queued) where batch: batchReceipt
               case .finished(.saved): receipt
               case .finished(let outcome) where demo: demoRecovery(queued: outcome == .queued)
               case .finished(.conflict): conflict
@@ -176,10 +181,10 @@ struct CaptureView: View {
     if let attach {
       if let id = editor.picking {
         ProgressView()
-        Button("Cancel") { editor.finishPicking(id, attachment: nil) }
+        Button("Cancel") { editor.finishPicking(id, attachments: []) }
           .frame(minHeight: 44).accessibilityLabel("Cancel attachment import")
       } else {
-        RoundButton(title: "Attach a photo or file", icon: "paperclip") {
+        RoundButton(title: "Attach photos or files", icon: "paperclip") {
           editing = nil
           attach()
         }.disabled(saving)
@@ -248,14 +253,29 @@ struct CaptureView: View {
           attachButton
         }
       }
-      if let file = editor.draft.attachment {
-        HStack {
-          AttachmentLabel(file: file)
-          if attach != nil {
-            RoundButton(title: "Remove attachment", icon: "xmark", action: editor.removeAttachment)
+      if !editor.draft.attachments.isEmpty {
+        VStack(alignment: .leading, spacing: 12) {
+          if batch {
+            Text("\(editor.draft.attachments.count) files").font(.headline)
+            Text("Each file gets its own note with the same text and comment.")
+              .font(.subheadline).foregroundStyle(Hub.muted)
+          }
+          ForEach(editor.draft.attachments) { file in
+            if batch { HubRule() }
+            HStack {
+              AttachmentLabel(file: file)
+              if attach != nil {
+                RoundButton(title: "Remove \(file.displayName)", icon: "xmark") {
+                  editor.removeAttachment(file)
+                }
+              }
+            }
           }
         }.hubPanel()
-        if queueOnly {
+        if batch && sharing {
+          Label("Open Uplink after queuing to finish saving these files.", systemImage: "clock")
+            .font(.subheadline).foregroundStyle(Hub.warning)
+        } else if queueOnly {
           Label(
             demo
               ? "Open Uplink to finish saving this file locally."
@@ -329,6 +349,10 @@ struct CaptureView: View {
 
   @ViewBuilder private var saveError: some View {
     if let failure = editor.session.lastError, !saving, editing == nil {
+      if editor.session.queuedFileCount > 0 {
+        Text("Some files were queued. Only the remaining files are shown.")
+          .font(.subheadline)
+      }
       Label(
         failure.inlineMessage,
         systemImage: "xmark.circle"
@@ -432,6 +456,30 @@ struct CaptureView: View {
     }
   }
 
+  @ViewBuilder private var batchReceipt: some View {
+    Spacer(minLength: 16)
+    VStack(spacing: 16) {
+      Image(systemName: "tray.and.arrow.down").font(.largeTitle)
+      let saved = editor.session.savedFiles.count
+      let total = editor.session.queuedFileCount
+      Text(saved == 0 ? "Queued \(total) files" : "\(saved) of \(total) files saved")
+        .font(.title.bold()).accessibilityAddTraits(.isHeader)
+      if !sharing {
+        ProgressView(value: Double(saved), total: Double(total)).tint(Hub.ink)
+      }
+      Text(
+        sharing
+          ? "Open Uplink to finish saving. Check each file in History."
+          : "Check each file’s progress in History. If saving stops, reopen Uplink."
+      ).foregroundStyle(Hub.muted)
+      if let history {
+        Button("View History", action: history).font(.headline).frame(minHeight: 44)
+      }
+    }.multilineTextAlignment(.center).frame(maxWidth: .infinity)
+    Spacer(minLength: 24)
+    MainAction(title: sharing ? "Done" : "New capture", action: finish)
+  }
+
   @ViewBuilder private var receipt: some View {
     Spacer(minLength: 16)
     VStack(spacing: 16) {
@@ -440,7 +488,10 @@ struct CaptureView: View {
         .frame(width: 82, height: 82).background(Hub.panel, in: Circle())
       Text(demo ? "Saved to demo inbox" : "Saved to GitHub")
         .font(.title.bold()).accessibilityAddTraits(.isHeader)
-      if let repo = editor.destination {
+      if batch, let history {
+        Text("\(editor.session.queuedFileCount) files saved").foregroundStyle(Hub.muted)
+        Button("View History", action: history).font(.headline).frame(minHeight: 44)
+      } else if let repo = editor.destination {
         Label("\(repo.displayName) · \(repo.branch) / inbox", systemImage: "lock")
           .font(.subheadline).foregroundStyle(Hub.muted)
       }

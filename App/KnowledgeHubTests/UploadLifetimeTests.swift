@@ -10,6 +10,7 @@ private actor UploadFixture: AccountStore {
   let started = AsyncStream<Void>.makeStream()
   let release = AsyncStream<Void>.makeStream()
   let bytes = Data(count: 1_000_001)
+  private var assets: Set<String> = []
   private(set) var assetWrites = 0
   private(set) var noteWrites = 0
   private(set) var cancelled = false
@@ -26,9 +27,11 @@ private actor UploadFixture: AccountStore {
     let write = request.httpMethod == "PUT"
     if path.contains("/inbox/assets/") {
       if !write {
-        return assetWrites == 0 ? .init(status: 404, data: Data()) : .init(status: 200, data: bytes)
+        return !assets.contains(path)
+          ? .init(status: 404, data: Data()) : .init(status: 200, data: bytes)
       }
       assetWrites += 1
+      assets.insert(path)
       started.continuation.yield()
       for await _ in release.stream { break }
       cancelled = Task.isCancelled
@@ -136,6 +139,48 @@ struct UploadLifetimeTests {
         #expect(await fixture.noteWrites == 1)
       }
     }
+  }
+}
+
+extension UploadLifetimeTests {
+  @Test(.timeLimit(.minutes(1)), arguments: [false, true])
+  func batchOverlapsTwoFilesAndJoinsOnResume(throughShare: Bool) async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let queue = CaptureQueue(directory: dir)
+    let fixture = UploadFixture()
+    defer { fixture.release.continuation.finish() }
+    let file = dir.appending(path: "synthetic.csv")
+    try fixture.bytes.write(to: file)
+    let files = try (0..<3).map { _ in try queue.stage(file, as: .file) }
+    let service = InboxService(
+      keychain: fixture, client: GitHubClient { try await fixture.respond($0) }, queue: queue)
+    let origin = throughShare ? InboxService(queue: queue, fromExtension: true) : service
+    let result = await origin.enqueueFiles(Capture(attachments: files), to: repo)
+    #expect(result.ids.count == 3)
+    let scheduler = Task { await service.resume(onActivation: true) }
+    var events = fixture.started.stream.makeAsyncIterator()
+    _ = await events.next()
+    _ = await events.next()
+    #expect(await fixture.assetWrites == 2)
+    #expect(try queue.entries().count { $0.state == .uploading } == 2)
+    scheduler.cancel()
+    if !throughShare {
+      let waiting = try #require(try queue.entries().first { $0.state == .queued })
+      #expect(try await service.discard(waiting) == .removed)
+    }
+    fixture.release.continuation.finish()
+    await scheduler.value
+    if !throughShare {
+      // Both remaining records have already dispatched their PUTs.
+      for entry in try queue.entries() { _ = await service.deliver(entry.id, trigger: .scheduled) }
+    }
+    let entries = try queue.entries()
+    #expect(entries.count == (throughShare ? 3 : 2))
+    #expect(entries.allSatisfy { $0.state == .saved })
+    #expect(await fixture.assetWrites == entries.count)
+    #expect(await fixture.noteWrites == entries.count)
   }
 }
 

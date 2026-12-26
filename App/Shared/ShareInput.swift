@@ -112,37 +112,53 @@ extension ShareInput {
         || (!$0.hasItemConformingToTypeIdentifier(UTType.plainText.identifier)
           && !$0.hasItemConformingToTypeIdentifier(UTType.url.identifier))
     }
-    if let provider = files.first {
-      guard providers.count == 1 else { throw CaptureFailure.multipleAttachments }
+    if !files.isEmpty {
+      guard files.count == providers.count, files.count <= Capture.maximumFiles else {
+        throw CaptureFailure.multipleAttachments
+      }
       // A file URL on its own is neither file bytes nor permission to open a local path.
-      guard let type = fileType(provider) else { throw CaptureFailure.invalidAttachment }
-      let kind = AttachmentInfo.Kind.allCases.first { type.conforms(to: $0.type) } ?? .file
+      let types = try files.map { provider in
+        guard let type = fileType(provider) else { throw CaptureFailure.invalidAttachment }
+        return type
+      }
       try await beforeFile()
       guard let queue else { throw CaptureFailure.storage }
-      try Task.checkCancellation()
-      let name = provider.suggestedName
-      let file: StagedAttachment = try await withCheckedThrowingContinuation { continuation in
-        provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
-          guard let url, error == nil else {
-            continuation.resume(throwing: CaptureFailure.invalidAttachment)
-            return
-          }
-          // The system is free to remove the source as soon as this callback returns.
-          continuation.resume(
-            with: Result {
-              try queue.stage(
-                url, as: kind, fallbackExtension: type.preferredFilenameExtension,
-                suggestedName: name, allowLarge: allowLarge)
-            })
-        }
+      var attachments: [StagedAttachment] = []
+      for (provider, type) in zip(files, types) {
+        attachments.append(
+          try await stage(provider, type: type, queue: queue, allowLarge: allowLarge))
       }
-      try Task.checkCancellation()
-      return Capture(attachment: file)
+      return Capture(attachments: attachments)
     }
     guard let draft = try await text(providers, fallback: fallback) else {
       throw CaptureFailure.invalidAttachment
     }
     return draft
+  }
+
+  private static func stage(
+    _ provider: NSItemProvider, type: UTType, queue: CaptureQueue, allowLarge: Bool
+  ) async throws -> StagedAttachment {
+    let kind = AttachmentInfo.Kind.allCases.first { type.conforms(to: $0.type) } ?? .file
+    try Task.checkCancellation()
+    let name = provider.suggestedName
+    let file: StagedAttachment = try await withCheckedThrowingContinuation { continuation in
+      provider.loadFileRepresentation(forTypeIdentifier: type.identifier) { url, error in
+        guard let url, error == nil else {
+          continuation.resume(throwing: CaptureFailure.invalidAttachment)
+          return
+        }
+        // The system is free to remove the source as soon as this callback returns.
+        continuation.resume(
+          with: Result {
+            try queue.stage(
+              url, as: kind, fallbackExtension: type.preferredFilenameExtension,
+              suggestedName: name, allowLarge: allowLarge)
+          })
+      }
+    }
+    try Task.checkCancellation()
+    return file
   }
 
   private static func fileType(_ provider: NSItemProvider) -> UTType? {

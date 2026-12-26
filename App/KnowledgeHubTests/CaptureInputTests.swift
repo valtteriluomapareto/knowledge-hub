@@ -53,10 +53,11 @@ extension CaptureInputTests {
 }
 
 extension CaptureInputTests {
-  @Test func multipleFilesOrEmptyImagesDoNotBecomeText() async {
+  @Test func mixedItemsOrEmptyImagesDoNotBecomeText() async {
     let image = NSItemProvider(item: Data("other".utf8) as NSData, typeIdentifier: "public.png")
     await #expect(throws: CaptureFailure.multipleAttachments) {
-      try await ShareInput.capture([image, image], fallback: "title")
+      try await ShareInput.capture(
+        [image, NSItemProvider(object: "Text" as NSString)], fallback: "title")
     }
     let unsupported = NSItemProvider(item: Data() as NSData, typeIdentifier: "com.compuserve.gif")
     await #expect(throws: CaptureFailure.invalidAttachment) {
@@ -313,5 +314,56 @@ extension CaptureInputTests {
         try await ShareInput.capture(providers, fallback: url.absoluteString, queue: nil)
       }
     }
+  }
+}
+
+extension CaptureInputTests {
+  @Test func multipleSharedFilesAreQueuedInOrderWithoutNetwork() async throws {
+    let dir = FileManager.default.temporaryDirectory.appending(path: UUID().uuidString)
+    defer { try? FileManager.default.removeItem(at: dir) }
+    try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+    let queue = CaptureQueue(directory: dir)
+    let names = ["first.csv", "second.csv"]
+    let providers = try names.map { name in
+      let url = dir.appending(path: name)
+      try Data(name.utf8).write(to: url)
+      let provider = NSItemProvider()
+      provider.suggestedName = name
+      provider.registerFileRepresentation(
+        forTypeIdentifier: UTType.commaSeparatedText.identifier, fileOptions: [], visibility: .all
+      ) { done in
+        done(url, false, nil)
+        return nil
+      }
+      return provider
+    }
+    let service = InboxService(
+      client: GitHubClient { _ in
+        Issue.record("Batch should wait for the app")
+        throw CaptureFailure.offline
+      }, queue: queue, fromExtension: true)
+    var checks = 0
+    await #expect(throws: CaptureFailure.multipleAttachments) {
+      try await ShareInput.capture(
+        Array(repeating: providers[0], count: Capture.maximumFiles + 1), queue: queue
+      ) { checks += 1 }
+    }
+    #expect(checks == 0)
+    let draft = try await ShareInput.capture(providers, queue: queue) { checks += 1 }
+    #expect(checks == 1)
+    #expect(draft.attachments.map(\.displayName) == names)
+    let repo = Repository(id: 1, fullName: "example/notes", branch: "main")
+    let result = await service.enqueueFiles(draft, to: repo)
+    #expect(result.error == nil)
+    #expect(result.ids.count == 2)
+    for (id, name) in zip(result.ids, names) {
+      #expect(try queue.entry(id).state == .queued)
+      #expect(try Data(contentsOf: queue.payload(id)) == Data(name.utf8))
+    }
+    let bad = NSItemProvider(item: Data() as NSData, typeIdentifier: "public.png")
+    await #expect(throws: CaptureFailure.invalidAttachment) {
+      try await ShareInput.capture([providers[0], bad], fallback: "title", queue: queue)
+    }
+    #expect(try queue.entries().count == 2)
   }
 }

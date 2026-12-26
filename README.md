@@ -62,8 +62,8 @@ stay separate and demo notes cannot migrate to a live repository.
 
 ## Markdown notes
 
-Uplink sends captures directly to GitHub. Each save creates a Markdown file
-on your default branch.
+Uplink sends captures directly to GitHub. Each capture creates a Markdown
+file on your default branch. A batch creates one capture per file.
 
 - **Note** · `inbox/<id>.md` holds the body and your comment, separated by a
   blank line. The `source_url` field keeps the shared URL even if you edit the body.
@@ -109,17 +109,22 @@ and exact copies of that source in prose. Review other text and files yourself.
 
 ## Photos and documents
 
-Use the paperclip in Uplink (**Choose from Photos** or **Choose from Files**)
-or share one nonempty regular file from another app. Uplink keeps the bytes
-it receives, including metadata such as location. Removing or replacing
-the file keeps your text and comment.
+Select up to **10 files** from Files or Photos using the paperclip in Uplink.
+You can also select files in another app and tap **Share → Uplink**. Each file
+gets its own Markdown note with the same text and comment. Uplink keeps the
+bytes it receives, including metadata such as location. Removing or replacing
+files in the editor keeps your text and comment.
 
-| Where you start | File size | What to do |
+| Where you start | Size per file | What to do |
 | --- | --- | --- |
-| Share sheet | Up to 1 MB | Tap **Save to GitHub**. |
-| Share sheet | Over 1 MB through 10 MB | Tap **Queue on iPhone**, then open Uplink to finish. |
+| Share sheet, single file | Up to 1 MB | Tap **Save to GitHub**. |
+| Share sheet, larger file or batch | Up to 10 MB | Tap **Queue on iPhone**, then open Uplink to start uploading. |
 | Uplink | Up to 10 MB | Tap **Save to GitHub**. |
 | Uplink | Over 10 MB through 40 MB | Turn on **Settings → Allow large attachments**, then use the paperclip and **Save to GitHub**. |
+
+Wait for the batch to be queued before leaving the editor. Uplink uploads
+up to two captures at once. Check **History** for each result. If local storage
+runs out while queuing, the editor keeps the remaining files for you to retry.
 
 1 MB means 1,000,000 bytes. If another app shares only a filename, local URL
 or plain text, use **Choose from Files** to attach the original.
@@ -129,9 +134,10 @@ or plain text, use **Choose from Files** to attach the original.
 The 40 MB option is off by default. Turning it off leaves previously accepted
 files available for upload and retry. The share sheet always has a 10 MB limit.
 
-A 40 MB upload needs about 53 MB of temporary space in addition to the local
-file. Uploading and verifying it transfers about 93 MB before retries. Large
-files increase repository size, and repository rules may set a lower limit.
+Each 40 MB upload needs about 53 MB of temporary space in addition to the
+local file. Two simultaneous uploads can use about 106 MB of temporary space.
+Uploading and verifying each 40 MB file transfers about 93 MB before retries.
+Large files increase repository size, and repository rules may set a lower limit.
 
 ### Background uploads
 
@@ -150,7 +156,7 @@ to resume, then check History for **Saved**.
 ## Offline saves
 
 Unsaved edits are temporary. Before closing, tap **Save to GitHub** or, for
-shared files over 1 MB, **Queue on iPhone**. Wait for confirmation.
+shared batches and files over 1 MB, **Queue on iPhone**. Wait for confirmation.
 
 **Queued on this iPhone** means Uplink has stored the note, any attachment
 and the original destination locally. **Your iPhone may hold the only copy.**
@@ -165,8 +171,8 @@ a queued capture without discarding it.
 <summary>When uploads resume</summary>
 
 Uplink retries temporary failures while active. Opening Settings or leaving
-the app pauses new queue scans. The current transfer can continue in the
-background. Going online alone won’t wake a closed app.
+the app pauses new queue scans. Uploads already scheduled for a batch can
+continue. Going online alone won’t wake a closed app.
 
 Reopening Uplink or closing Settings respects the next retry time. After a
 GitHub rate limit, Uplink waits a minute before retrying. An interrupted

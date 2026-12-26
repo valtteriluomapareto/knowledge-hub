@@ -21,9 +21,7 @@ final class CaptureHistory {
     do {
       let snapshot = try await service.snapshot()
       items = snapshot.entries
-      if let current = items.first(where: { $0.id == session.note?.id }) {
-        session.reconcile(current)
-      }
+      for item in items { session.reconcile(item) }
       failed = snapshot.hasUnreadable
       return items
     } catch {

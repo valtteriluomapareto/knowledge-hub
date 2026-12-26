@@ -36,6 +36,7 @@ final class SaveSession {
   func save(_ draft: Capture, to repository: Repository) async {
     guard state == .ready, !Task.isCancelled else { return }
     do {
+      batchIDs = []
       let snapshot = try InboxNote(capture: draft, repository: repository)
       note = snapshot
       await run(snapshot, recheck: false)
@@ -43,6 +44,30 @@ final class SaveSession {
       // The user can correct validation errors before a snapshot exists.
       reject(error as? CaptureFailure ?? .invalidCapture)
     }
+  }
+
+  private(set) var batchIDs: Set<UUID> = []
+  private(set) var savedFiles: Set<UUID> = []
+  var queuedFileCount: Int { batchIDs.count }
+
+  func queueFiles(_ draft: Capture, to repository: Repository, service: InboxService) async
+    -> [UUID]
+  {
+    guard state == .ready, !Task.isCancelled else { return [] }
+    state = .saving
+    lastError = nil
+    announcement = nil
+    let result = await service.enqueueFiles(draft, to: repository)
+    batchIDs = Set(result.ids)
+    if let error = result.error {
+      state = .ready
+      reject(error)
+    } else {
+      delivered = repository
+      state = .finished(.queued)
+      announcement = ResultAnnouncement(text: "Queued \(queuedFileCount) files on this iPhone")
+    }
+    return result.ids
   }
 
   func reject(_ reason: CaptureFailure) {
@@ -61,8 +86,13 @@ final class SaveSession {
   }
 
   func reconcile(_ entry: QueueEntry) {
-    guard entry.id == note?.id, case .finished = state else { return }
-    apply(entry)
+    guard case .finished = state else { return }
+    if entry.id == note?.id {
+      apply(entry)
+    } else if entry.state == .saved, batchIDs.contains(entry.id) {
+      savedFiles.insert(entry.id)
+      if savedFiles == batchIDs { state = .finished(.saved(commit: nil)) }
+    }
   }
 
   private func apply(_ entry: QueueEntry) {

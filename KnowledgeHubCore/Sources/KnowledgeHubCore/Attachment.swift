@@ -70,7 +70,7 @@ public struct AttachmentInfo: Codable, Sendable {
 }
 
 /// The provider URL expires when its callback returns. Only this protected draft outlives it.
-public final class StagedAttachment: Sendable {
+public final class StagedAttachment: Identifiable, Sendable {
   public let info: AttachmentInfo
   /// For the open draft only. The queue and Markdown use AttachmentInfo instead.
   public let displayName: String
@@ -153,11 +153,19 @@ extension CaptureQueue {
     now: Date = Date(), keeping active: StagedAttachment? = nil,
     modificationDate: (URL) throws -> Date?
   ) throws {
+    try cleanAbandonedFiles(
+      now: now, keeping: active.map { [$0] } ?? [], modificationDate: modificationDate)
+  }
+
+  public func cleanAbandonedFiles(
+    now: Date = Date(), keeping active: [StagedAttachment],
+    modificationDate: (URL) throws -> Date?
+  ) throws {
     let manager = FileManager.default
     guard manager.fileExists(atPath: directory.path) else { return }
     let urls = try manager.contentsOfDirectory(at: directory, includingPropertiesForKeys: [])
     for url in urls where ["draft", "blob", "upload"].contains(url.pathExtension) {
-      guard url.lastPathComponent != active?.url.lastPathComponent,
+      guard !active.contains(where: { $0.url.lastPathComponent == url.lastPathComponent }),
         let id = UUID(uuidString: url.deletingPathExtension().lastPathComponent),
         let date = try? modificationDate(url),
         now.timeIntervalSince(date) > 86_400

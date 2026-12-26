@@ -619,3 +619,31 @@ extension AttachmentTests {
     #expect(!FileManager.default.fileExists(atPath: queue.payload(note.id).path))
   }
 }
+
+extension AttachmentTests {
+  @Test func reviewingAndSplittingKeepsEveryFileAndOnlyReviewedText() throws {
+    defer { clean() }
+    let files = try [stage(), stage()]
+    let draft = Capture(
+      text: "Body", comment: "https://example.org/a?token=private", attachments: files)
+    let clean = try #require(try draft.cleaningSensitiveLinks())
+    #expect(clean.attachments.elementsEqual(files, by: { $0 === $1 }))
+    #expect(throws: CaptureFailure.multipleAttachments) {
+      try InboxNote(capture: clean, repository: repo)
+    }
+    let tooMany = Capture(attachments: Array(repeating: files[0], count: Capture.maximumFiles + 1))
+    #expect(throws: CaptureFailure.multipleAttachments) { try tooMany.notes(for: repo) }
+    let notes = try clean.notes(for: repo)
+    #expect(notes.count == 2)
+    #expect(Set(notes.map(\.id)).count == 2)
+    for (note, file) in zip(notes, files) {
+      #expect(note.attachment === file)
+      let markdown = String(decoding: note.bytes, as: UTF8.self)
+      #expect(markdown.contains(file.info.relativePath(note.id)))
+      #expect(markdown.contains("Body\n\n<https://example.org/a>"))
+      #expect(!markdown.contains("private"))
+    }
+    try queue.cleanAbandonedFiles(keeping: files) { _ in .distantPast }
+    for file in files { #expect(try Data(contentsOf: file.url) == sample) }
+  }
+}
